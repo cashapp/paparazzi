@@ -2,6 +2,7 @@ package app.cash.paparazzi.internal.layoutlib
 
 import android.graphics.Rect
 import android.view.Gravity
+import android.view.IWindow
 import android.view.LayoutlibRenderer
 import android.view.View
 import android.view.ViewGroup
@@ -15,14 +16,50 @@ import com.android.ide.common.rendering.api.SessionParams.RenderingMode.SizeActi
 
 /**
  * The out-of-line half of the canvas-sizing patch. Called from bytecode that
- * [LayoutlibPatch] inlines into layoutlib; see [RenderSizingAdvice].
+ * [LayoutlibPatch] inserts into layoutlib.
  */
 internal object WindowSizingSupport {
-  // Keep the advice's receiver typed as Object: referencing its own target class in the advice
-  // signature would load it while its bytecode is still being transformed.
+  // Keep the hook's receiver typed as Object: referencing its own target class in the hook's
+  // descriptor would make the verifier load it while its bytecode is still being transformed.
   @JvmStatic
-  fun refreshWindowComposition(renderer: Any) {
-    (renderer as LayoutlibRenderer).invalidateRoot()
+  fun refreshWindowComposition(renderer: Any, views: List<*>) {
+    // Before layoutlib 17, LayoutlibRenderer.setScale rebuilt the root display list on every
+    // render. https://android.googlesource.com/platform/frameworks/layoutlib/+/215c7b7241bc02fb859b8c1a3766e59a4a571ca3
+    // skips that when the scale is unchanged, so relayout can move a sub-window without
+    // refreshing its recorded translation. Remove this once layoutlib invalidates the root itself
+    // when it draws more than one window.
+    if (views.size > 1) {
+      (renderer as LayoutlibRenderer).invalidateRoot()
+    }
+  }
+
+  /** Completes measureLayout without adding branches or locals to the instrumented method. */
+  @JvmStatic
+  fun finishMeasureLayout(
+    params: SessionParams,
+    baseWindow: ViewGroup?,
+    measuredWidth: Int,
+    measuredHeight: Int,
+    newRenderSize: Boolean
+  ): Boolean {
+    // measureLayout has just derived the canvas from the current content, so any traversal from
+    // here on is no longer premature.
+    RenderSizingState.canvasSizedForContent = true
+    val size = sizeCanvasForWindows(params, baseWindow, measuredWidth, measuredHeight)
+    return newRenderSize || (size shr 32).toInt() != measuredWidth || size.toInt() != measuredHeight
+  }
+
+  /** Completes BridgeWindowSession.relayout without adding branches or locals to it. */
+  @JvmStatic
+  fun finishRelayout(
+    window: IWindow,
+    attrs: WindowManager.LayoutParams?,
+    requestedWidth: Int,
+    requestedHeight: Int,
+    result: WindowRelayoutResult?
+  ) {
+    WindowInsetsSupport.restoreInsets(window, result)
+    positionWindowInCanvas(attrs, requestedWidth, requestedHeight, result)
   }
 
   /**
