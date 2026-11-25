@@ -57,6 +57,7 @@ import app.cash.paparazzi.internal.SessionParamsBuilder
 import app.cash.paparazzi.internal.interceptors.EditModeInterceptor
 import app.cash.paparazzi.internal.layoutlib.LayoutlibPatch
 import app.cash.paparazzi.internal.layoutlib.RenderSizingState
+import app.cash.paparazzi.internal.layoutlib.updateWindowFocus
 import app.cash.paparazzi.internal.parsers.LayoutPullParser
 import com.android.ide.common.rendering.api.RenderSession
 import com.android.ide.common.rendering.api.Result
@@ -340,6 +341,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
       }
 
+      context.updateWindowFocus()
       viewGroup.addView(modifiedView)
       // Only the non-NORMAL modes derive the canvas from the content, so only those can present a
       // stale canvas to a traversal. Suppressing in NORMAL would skip a measure pass that content
@@ -352,6 +354,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         // If we have pendingTasks run recomposer to ensure we get the correct frame.
         var hasPendingWork = false
         withTime(nowNanos) {
+          if (frame == 0 && recomposer != null) executeHandlerCallbacks()
           resetExpandBaseline()
           val result = renderSession.render(true)
           if (result.status == ERROR_UNKNOWN) {
@@ -365,8 +368,10 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
         }
 
-        if (hasPendingWork) {
+        // A dialog can attach during rendering and need a second pass with window focus.
+        if (context.updateWindowFocus() || hasPendingWork) {
           withTime(nowNanos) {
+            if (frame == 0 && recomposer != null) executeHandlerCallbacks()
             resetExpandBaseline()
             val result = renderSession.render(true)
             if (result.status == ERROR_UNKNOWN) {
@@ -374,8 +379,8 @@ public class PaparazziSdk @JvmOverloads constructor(
             }
           }
 
-          val recomposerInstance = recomposer as Recomposer
-          if (recomposerInstance.hasPendingWork) {
+          val recomposerInstance = if (frame == 0 && hasComposeRuntime) recomposer as Recomposer? else null
+          if (recomposerInstance?.hasPendingWork == true) {
             logger.warning(
               "Pending work detected. This may cause unexpected results in your generated snapshots. ${recomposerInstance.changeCount}"
             )
