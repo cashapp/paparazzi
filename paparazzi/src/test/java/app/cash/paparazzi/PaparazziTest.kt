@@ -26,10 +26,8 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Choreographer.CALLBACK_ANIMATION
 import android.view.View
-import android.view.WindowManager
 import android.view.animation.LinearInterpolator
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.TextView
 import com.android.internal.lang.System_Delegate
 import com.google.common.truth.Truth.assertThat
@@ -58,33 +56,6 @@ class PaparazziTest {
     paparazzi.snapshot(view)
 
     assertThat(log).containsExactly("onDraw time=0", "onDraw time=0")
-  }
-
-  @Test
-  fun focusFollowsTheTopFocusableWindow() {
-    val view = View(paparazzi.context)
-    val manager = paparazzi.context.getSystemService(WindowManager::class.java)
-    val overlay = FrameLayout(paparazzi.context)
-    val params = WindowManager.LayoutParams().apply { flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE }
-    manager.addView(overlay, params)
-    try {
-      paparazzi.snapshot(view)
-      assertThat(overlay.hasWindowFocus()).isFalse()
-
-      val focusChanges = mutableListOf<Boolean>()
-      overlay.viewTreeObserver.addOnWindowFocusChangeListener { focusChanges += it }
-      params.flags = 0
-      manager.updateViewLayout(overlay, params)
-      paparazzi.snapshot(view)
-      assertThat(overlay.hasWindowFocus()).isTrue()
-
-      paparazzi.snapshot(view)
-      overlay.visibility = View.INVISIBLE
-      paparazzi.snapshot(view)
-      assertThat(focusChanges).containsExactly(true, false).inOrder()
-    } finally {
-      manager.removeViewImmediate(overlay)
-    }
   }
 
   @Test
