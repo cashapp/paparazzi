@@ -32,11 +32,16 @@ import okio.sink
 import okio.source
 import java.awt.image.BufferedImage
 import java.io.File
+import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import javax.imageio.ImageIO
+import java.nio.file.Files as NioFiles
 
 /**
  * Creates an HTML report that avoids writing files that have already been written.
@@ -256,14 +261,40 @@ public class HtmlReportWriter @JvmOverloads constructor(
   }
 
   private fun File.writeAtomically(writerAction: BufferedSink.() -> Unit) {
-    val tmpFile = File(parentFile, "$name.tmp")
+    // Unique temp file: concurrent writers (e.g. Gradle maxParallelForks) must not share
+    // the same temp path. https://github.com/cashapp/paparazzi/issues/1727
+    val tmpFile = File(parentFile, "$name-${UUID.randomUUID()}.tmp")
     tmpFile.sink()
       .buffer()
       .use { sink ->
         sink.writerAction()
       }
-    delete()
-    tmpFile.renameTo(this)
+    // Atomically replace the destination instead of delete-then-rename: deleting first lets a
+    // concurrent writer's file disappear between our delete and our rename, and File.renameTo
+    // silently fails on Windows when the destination already exists. Windows can transiently
+    // deny a replace while another writer replaces the same file, so retry briefly.
+    val maxAttempts = 50
+    for (attempt in 1..maxAttempts) {
+      try {
+        NioFiles.move(
+          tmpFile.toPath(),
+          toPath(),
+          StandardCopyOption.ATOMIC_MOVE,
+          StandardCopyOption.REPLACE_EXISTING
+        )
+        return
+      } catch (e: AtomicMoveNotSupportedException) {
+        // Filesystem without atomic rename support: best-effort replace.
+        NioFiles.move(tmpFile.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING)
+        return
+      } catch (e: AccessDeniedException) {
+        if (attempt == maxAttempts) throw e
+        Thread.sleep(minOf(10L, 2L * attempt))
+      } catch (e: FileAlreadyExistsException) {
+        if (attempt == maxAttempts) throw e
+        Thread.sleep(minOf(10L, 2L * attempt))
+      }
+    }
   }
 
   private fun File.toJsonPath(): String = relativeTo(rootDirectory).invariantSeparatorsPath

@@ -34,6 +34,10 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import java.time.Instant
 import java.util.Date
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class HtmlReportWriterTest {
   @get:Rule
@@ -779,6 +783,50 @@ class HtmlReportWriterTest {
     } finally {
       System.clearProperty("paparazzi.test.record")
       System.clearProperty("paparazzi.test.record.overwriteOnMaxPercentDifference")
+    }
+  }
+
+  /**
+   * Each Gradle test fork owns an [HtmlReportWriter] that writes the shared report files
+   * (index.html, paparazzi.js, index.js) into the same report root. With maxParallelForks
+   * those writers race, and every write must still land:
+   * https://github.com/cashapp/paparazzi/issues/1727
+   */
+  @Test
+  fun concurrentReportWritersDoNotLoseSharedReportFiles() {
+    val workers = 16
+    val rounds = 40
+    val executor = Executors.newFixedThreadPool(workers)
+    try {
+      repeat(rounds) { round ->
+        val startBarrier = CyclicBarrier(workers)
+        (1..workers)
+          .map { worker ->
+            executor.submit(
+              Callable {
+                startBarrier.await(30, TimeUnit.SECONDS)
+                HtmlReportWriter(
+                  runName = "run_${round}_$worker",
+                  rootDirectory = reportRoot.root,
+                  maxPercentDifference = 0.0,
+                  differ = PixelPerfect,
+                  snapshotRootDirectory = snapshotRoot.root
+                ).use { }
+              }
+            )
+          }
+          .forEach { it.get() }
+      }
+
+      assertThat(File("${reportRoot.root}/index.html")).exists()
+      assertThat(File("${reportRoot.root}/paparazzi.js")).exists()
+      val indexJs = File("${reportRoot.root}/index.js")
+      assertThat(indexJs).exists()
+      assertThat(indexJs.readText()).startsWith("window.all_runs = ")
+      assertThat(indexJs.readText()).endsWith(";")
+      assertThat(reportRoot.root.listFiles { file -> file.name.endsWith(".tmp") }).isEmpty()
+    } finally {
+      executor.shutdownNow()
     }
   }
 
