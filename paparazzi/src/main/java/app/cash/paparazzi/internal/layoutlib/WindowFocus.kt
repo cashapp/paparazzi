@@ -21,7 +21,9 @@ internal fun Context.updateWindowFocus(): Boolean {
   val windows = getWindowViews()
   val target = windows.lastOrNull {
     it.isAttachedToWindow && it.visibility == View.VISIBLE &&
-      (it.layoutParams as LayoutParams).flags and LayoutParams.FLAG_NOT_FOCUSABLE == 0
+      (it.layoutParams as? LayoutParams)?.let { params ->
+        params.flags and LayoutParams.FLAG_NOT_FOCUSABLE == 0
+      } == true
   }
 
   val losingFocus = windows.filter { it !== target && it.hasWindowFocus() }
