@@ -46,6 +46,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import app.cash.paparazzi.agent.InterceptorRegistrar
+import app.cash.paparazzi.internal.FirstFrameClock
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
 import app.cash.paparazzi.internal.PaparazziLifecycleOwner
@@ -309,6 +310,7 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       // The consumer may not have compose runtime on the classpath, so we don't reference the type.
       var recomposer: Any? = null
+      var beforeFirstCapture = true
 
       if (hasComposeRuntime) {
         // During onAttachedToWindow, AbstractComposeView will attempt to resolve its parent's
@@ -321,7 +323,8 @@ public class PaparazziSdk @JvmOverloads constructor(
         // async to our test Handler. By initializing Recomposer with Dispatchers.Main, Delay will now be backed by our test Handler,
         // synchronizing expected behavior.
         WindowRecomposerPolicy.setFactory {
-          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(MAIN_DISPATCHER)
+          val clock = FirstFrameClock(startNanos) { beforeFirstCapture }
+          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(MAIN_DISPATCHER + clock)
           recomposer = windowRecomposer
           return@setFactory windowRecomposer
         }
@@ -354,7 +357,6 @@ public class PaparazziSdk @JvmOverloads constructor(
         // If we have pendingTasks run recomposer to ensure we get the correct frame.
         var hasPendingWork = false
         withTime(nowNanos) {
-          if (frame == 0 && recomposer != null) executeHandlerCallbacks()
           resetExpandBaseline()
           val result = renderSession.render(true)
           if (result.status == ERROR_UNKNOWN) {
@@ -371,7 +373,6 @@ public class PaparazziSdk @JvmOverloads constructor(
         // A dialog can attach during rendering and need a second pass with window focus.
         if (context.updateWindowFocus() || hasPendingWork) {
           withTime(nowNanos) {
-            if (frame == 0 && recomposer != null) executeHandlerCallbacks()
             resetExpandBaseline()
             val result = renderSession.render(true)
             if (result.status == ERROR_UNKNOWN) {
@@ -387,6 +388,7 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
         }
 
+        beforeFirstCapture = false
         val image = bridgeRenderSession.image
         if (validateAccessibility) {
           require(renderExtensions.isEmpty()) {
