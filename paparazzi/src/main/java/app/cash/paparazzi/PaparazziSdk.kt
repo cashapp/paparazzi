@@ -46,6 +46,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import app.cash.paparazzi.agent.InterceptorRegistrar
+import app.cash.paparazzi.internal.FirstFrameClock
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
 import app.cash.paparazzi.internal.PaparazziLifecycleOwner
@@ -57,6 +58,7 @@ import app.cash.paparazzi.internal.SessionParamsBuilder
 import app.cash.paparazzi.internal.interceptors.EditModeInterceptor
 import app.cash.paparazzi.internal.layoutlib.LayoutlibPatch
 import app.cash.paparazzi.internal.layoutlib.RenderSizingState
+import app.cash.paparazzi.internal.layoutlib.updateWindowFocus
 import app.cash.paparazzi.internal.parsers.LayoutPullParser
 import com.android.ide.common.rendering.api.RenderSession
 import com.android.ide.common.rendering.api.Result
@@ -308,6 +310,7 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       // The consumer may not have compose runtime on the classpath, so we don't reference the type.
       var recomposer: Any? = null
+      var beforeFirstCapture = true
 
       if (hasComposeRuntime) {
         // During onAttachedToWindow, AbstractComposeView will attempt to resolve its parent's
@@ -320,7 +323,8 @@ public class PaparazziSdk @JvmOverloads constructor(
         // async to our test Handler. By initializing Recomposer with Dispatchers.Main, Delay will now be backed by our test Handler,
         // synchronizing expected behavior.
         WindowRecomposerPolicy.setFactory {
-          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(MAIN_DISPATCHER)
+          val clock = FirstFrameClock(startNanos) { beforeFirstCapture }
+          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(MAIN_DISPATCHER + clock)
           recomposer = windowRecomposer
           return@setFactory windowRecomposer
         }
@@ -340,6 +344,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
       }
 
+      context.updateWindowFocus()
       viewGroup.addView(modifiedView)
       // Only the non-NORMAL modes derive the canvas from the content, so only those can present a
       // stale canvas to a traversal. Suppressing in NORMAL would skip a measure pass that content
@@ -365,7 +370,8 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
         }
 
-        if (hasPendingWork) {
+        // A dialog can attach during rendering and need a second pass with window focus.
+        if (context.updateWindowFocus() || hasPendingWork) {
           withTime(nowNanos) {
             resetExpandBaseline()
             val result = renderSession.render(true)
@@ -374,14 +380,15 @@ public class PaparazziSdk @JvmOverloads constructor(
             }
           }
 
-          val recomposerInstance = recomposer as Recomposer
-          if (recomposerInstance.hasPendingWork) {
+          val recomposerInstance = if (frame == 0 && hasComposeRuntime) recomposer as Recomposer? else null
+          if (recomposerInstance?.hasPendingWork == true) {
             logger.warning(
               "Pending work detected. This may cause unexpected results in your generated snapshots. ${recomposerInstance.changeCount}"
             )
           }
         }
 
+        beforeFirstCapture = false
         val image = bridgeRenderSession.image
         if (validateAccessibility) {
           require(renderExtensions.isEmpty()) {
