@@ -27,7 +27,6 @@ import app.cash.paparazzi.internal.differs.PixelPerfect
 import app.cash.paparazzi.internal.differs.Sift
 import okio.Path.Companion.toOkioPath
 import java.awt.image.BufferedImage
-import java.awt.image.BufferedImage.TYPE_INT_ARGB
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -61,21 +60,18 @@ public class SnapshotVerifier @JvmOverloads constructor(
           return
         }
 
-        val goldenImage = if (!expected.exists()) {
-          // Stub image for comparison and to proceed with failure output
-          BufferedImage(image.width, image.height, TYPE_INT_ARGB)
-        } else {
-          ImageIO.read(expected)
-        } ?: throw NullPointerException(
-          """
-          Failed to read the snapshot file from the file system.
+        val goldenImage = expected.takeIf(File::exists)?.let {
+          ImageIO.read(it) ?: throw NullPointerException(
+            """
+            Failed to read the snapshot file from the file system.
 
-          If your project uses git LFS, it's possible that it's misconfigured on your machine and
-          Paparazzi has just loaded a pointer file instead of the real snapshot file. Follow git
-          LFS troubleshooting instructions and try again.
+            If your project uses git LFS, it's possible that it's misconfigured on your machine and
+            Paparazzi has just loaded a pointer file instead of the real snapshot file. Follow git
+            LFS troubleshooting instructions and try again.
 
-          """.trimIndent()
-        )
+            """.trimIndent()
+          )
+        }
         ImageUtils.assertImageSimilar(
           relativePath = expected.path,
           image = image,
