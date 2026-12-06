@@ -46,7 +46,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import app.cash.paparazzi.agent.InterceptorRegistrar
-import app.cash.paparazzi.internal.FirstFrameClock
+import app.cash.paparazzi.internal.FrameDispatcher
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
 import app.cash.paparazzi.internal.PaparazziLifecycleOwner
@@ -310,7 +310,14 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       // The consumer may not have compose runtime on the classpath, so we don't reference the type.
       var recomposer: Any? = null
-      var beforeFirstCapture = true
+      val dispatcher = if (hasComposeRuntime &&
+        fps == -1
+      ) {
+        FrameDispatcher(viewGroup.rootView, MAIN_DISPATCHER)
+      } else {
+        null
+      }
+      val doFrame: (Long) -> Unit = dispatcher?.let { it::doFrame } ?: Choreographer_Delegate::doFrame
 
       if (hasComposeRuntime) {
         // During onAttachedToWindow, AbstractComposeView will attempt to resolve its parent's
@@ -323,8 +330,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         // async to our test Handler. By initializing Recomposer with Dispatchers.Main, Delay will now be backed by our test Handler,
         // synchronizing expected behavior.
         WindowRecomposerPolicy.setFactory {
-          val clock = FirstFrameClock(startNanos) { beforeFirstCapture }
-          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(MAIN_DISPATCHER + clock)
+          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(dispatcher ?: MAIN_DISPATCHER)
           recomposer = windowRecomposer
           return@setFactory windowRecomposer
         }
@@ -346,6 +352,8 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       context.updateWindowFocus()
       viewGroup.addView(modifiedView)
+      // Attaching Compose content can create a dialog before its first traversal.
+      context.updateWindowFocus()
       // Only the non-NORMAL modes derive the canvas from the content, so only those can present a
       // stale canvas to a traversal. Suppressing in NORMAL would skip a measure pass that content
       // subcomposed during measure, such as a Dialog inside a Scaffold, depends on to exist at all.
@@ -356,12 +364,8 @@ public class PaparazziSdk @JvmOverloads constructor(
 
         // If we have pendingTasks run recomposer to ensure we get the correct frame.
         var hasPendingWork = false
-        withTime(nowNanos) {
-          resetExpandBaseline()
-          val result = renderSession.render(true)
-          if (result.status == ERROR_UNKNOWN) {
-            throw result.exception
-          }
+        withTime(nowNanos, doFrame = doFrame) {
+          renderFrame()
           if (hasComposeRuntime && recomposer != null) {
             // If we have pending tasks, we need to trigger it within the context of the first frame.
             if (frame == 0 && (recomposer as Recomposer).hasPendingWork) {
@@ -370,15 +374,9 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
         }
 
-        // A dialog can attach during rendering and need a second pass with window focus.
-        if (context.updateWindowFocus() || hasPendingWork) {
-          withTime(nowNanos) {
-            resetExpandBaseline()
-            val result = renderSession.render(true)
-            if (result.status == ERROR_UNKNOWN) {
-              throw result.exception
-            }
-          }
+        val focusChanged = context.updateWindowFocus()
+        if (hasPendingWork) {
+          withTime(nowNanos, doFrame = doFrame, block = ::renderFrame)
 
           val recomposerInstance = if (frame == 0 && hasComposeRuntime) recomposer as Recomposer? else null
           if (recomposerInstance?.hasPendingWork == true) {
@@ -386,9 +384,11 @@ public class PaparazziSdk @JvmOverloads constructor(
               "Pending work detected. This may cause unexpected results in your generated snapshots. ${recomposerInstance.changeCount}"
             )
           }
+        } else if (focusChanged && fps == -1) {
+          // A dialog can attach during layout. Redraw its focus at the same instant.
+          renderFrame()
         }
 
-        beforeFirstCapture = false
         val image = bridgeRenderSession.image
         if (validateAccessibility) {
           require(renderExtensions.isEmpty()) {
@@ -423,7 +423,15 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
   }
 
-  private fun withTime(timeNanos: Long, block: () -> Unit) {
+  private fun renderFrame() {
+    resetExpandBaseline()
+    val result = renderSession.render(true)
+    if (result.status == ERROR_UNKNOWN) {
+      throw result.exception
+    }
+  }
+
+  private fun withTime(timeNanos: Long, doFrame: (Long) -> Unit = Choreographer_Delegate::doFrame, block: () -> Unit) {
     val frameNanos = timeNanos
 
     // Execute the block at the requested time.
@@ -443,7 +451,7 @@ public class PaparazziSdk @JvmOverloads constructor(
        * After frame is run, we have to reset sChoreographerTime since [com.android.layoutlib.bridge.SessionInteractiveData.getNanosTime]
        * uses sChoreographerTime to calculate nanoTime via [System_Delegate.nanoTime].
        */
-      Choreographer_Delegate.doFrame(currentTimeNanos)
+      doFrame(currentTimeNanos)
 
       return block()
     } catch (e: Throwable) {

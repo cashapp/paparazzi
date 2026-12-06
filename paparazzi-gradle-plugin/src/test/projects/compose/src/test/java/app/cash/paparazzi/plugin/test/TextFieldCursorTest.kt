@@ -9,11 +9,13 @@ import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -27,9 +29,16 @@ class TextFieldCursorTest {
     deviceConfig = DeviceConfig.NEXUS_5.copy(screenWidth = 500, screenHeight = 600)
   )
 
+  @OptIn(ExperimentalComposeUiApi::class)
   @Test
   fun mainWindow() {
-    paparazzi.snapshot { FocusedTextField() }
+    paparazzi.snapshot {
+      InterceptPlatformTextInput({ _, session ->
+        session.startInputMethod { error("A passive snapshot opened a system input connection") }
+      }) {
+        FocusedTextField()
+      }
+    }
   }
 
   @OptIn(ExperimentalMaterial3Api::class)
