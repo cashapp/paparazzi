@@ -69,6 +69,7 @@ import com.android.layoutlib.bridge.Bridge
 import com.android.layoutlib.bridge.BridgeRenderSession
 import com.android.layoutlib.bridge.impl.RenderAction
 import com.android.layoutlib.bridge.impl.RenderSessionImpl
+import com.android.layoutlib.bridge.util.ChoreographerCallbacks
 import com.android.resources.ScreenOrientation
 import com.android.resources.ScreenRound
 import com.android.tools.idea.validator.LayoutValidator
@@ -437,6 +438,13 @@ public class PaparazziSdk @JvmOverloads constructor(
        * uses sChoreographerTime to calculate nanoTime via [System_Delegate.nanoTime].
        */
       Choreographer_Delegate.doFrame(currentTimeNanos)
+      // layoutlib keeps callbacks posted during the last pass of doFrame until the next doFrame.
+      var frames = 1
+      while (frames < MAX_FRAMES_PER_INSTANT && hasChoreographerCallbacksDue(currentTimeNanos)) {
+        executeHandlerCallbacks()
+        Choreographer_Delegate.doFrame(currentTimeNanos)
+        frames++
+      }
 
       return block()
     } catch (e: Throwable) {
@@ -633,6 +641,15 @@ public class PaparazziSdk @JvmOverloads constructor(
   // https://android.googlesource.com/platform/frameworks/layoutlib/+/refs/tags/studio-2023.2.1-rc1/bridge/src/android/os/SystemClock_Delegate.java#56
   private fun uptimeNanos() = System_Delegate.nanoTime() - System_Delegate.bootTime()
 
+  private fun hasChoreographerCallbacksDue(timeNanos: Long): Boolean {
+    val callbacks = RenderAction.getCurrentContext().sessionInteractiveData.choreographerCallbacks
+    val queue = CHOREOGRAPHER_CALLBACKS_QUEUE.get(callbacks) as List<*>
+    synchronized(queue) {
+      val next = queue.firstOrNull() ?: return false
+      return CHOREOGRAPHER_CALLBACK_DUE_TIME.getLong(next) <= TimeUnit.NANOSECONDS.toMillis(timeNanos)
+    }
+  }
+
   private fun DeviceConfig.updateIfAccessibilityTest(): DeviceConfig =
     if (renderExtensions.any { it is AccessibilityRenderExtension }) {
       val newWidth = screenWidth * 2
@@ -676,6 +693,16 @@ public class PaparazziSdk @JvmOverloads constructor(
     internal val isInitialized get() = ::renderer.isInitialized
 
     internal lateinit var sessionParamsBuilder: SessionParamsBuilder
+
+    private const val MAX_FRAMES_PER_INSTANT = 10
+
+    private val CHOREOGRAPHER_CALLBACKS_QUEUE by lazy {
+      ChoreographerCallbacks::class.java.getFieldReflectively("mCallbacks")
+    }
+
+    private val CHOREOGRAPHER_CALLBACK_DUE_TIME by lazy {
+      Class.forName("${ChoreographerCallbacks::class.java.name}\$Callback").getFieldReflectively("mDueTime")
+    }
 
     private val MAIN_DISPATCHER by lazy {
       Handler.getMain().asCoroutineDispatcher("Paparazzi-Main")
