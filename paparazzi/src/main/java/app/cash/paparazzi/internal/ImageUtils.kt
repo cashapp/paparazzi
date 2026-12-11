@@ -40,6 +40,7 @@ import java.io.IOException
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Utilities related to image processing.
@@ -256,27 +257,24 @@ internal object ImageUtils {
     val maxWidth = max(firstImageWidth, secondImageWidth)
     val maxHeight = max(firstImageHeight, secondImageHeight)
 
-    var (left, right, top, bottom) = listOf(-1, -1, -1, -1)
+    var left = maxWidth
+    var top = maxHeight
+    var right = 0
+    var bottom = 0
     for (y in 0 until maxHeight) {
       for (x in 0 until maxWidth) {
         val firstRgb = if (x < firstImageWidth && y < firstImageHeight) firstImage.getRGB(x, y) else null
         val secondRgb = if (x < secondImageWidth && y < secondImageHeight) secondImage.getRGB(x, y) else null
         if (firstRgb != secondRgb) {
-          if (x < left || left == -1) left = x
-          if (x > right) right = x
-          if (y < top || top == -1) top = y
-          if (y > bottom) bottom = y
+          left = min(left, x)
+          top = min(top, y)
+          right = max(right, x + 1)
+          bottom = max(bottom, y + 1)
         }
       }
     }
 
-    val diffWidth = right - left
-    val diffHeight = bottom - top
-    return if (diffWidth > 0 && diffHeight > 0) {
-      Rectangle(left, top, diffWidth + 1, diffHeight + 1)
-    } else {
-      null
-    }
+    return if (right > left) Rectangle(left, top, right - left, bottom - top) else null
   }
 
   fun BufferedImage.resize(targetWidth: Int, targetHeight: Int): BufferedImage {
