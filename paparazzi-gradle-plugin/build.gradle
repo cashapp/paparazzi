@@ -65,6 +65,15 @@ buildConfig {
 }
 
 tasks.withType(Test).configureEach {
+  // TestKit reads the fixture projects directly from disk.
+  inputs.files(project.fileTree("src/test/projects") {
+    exclude("**/build/**", "**/build-cache/**", "**/.gradle/**", "**/.kotlin/**")
+    exclude("custom-build-dir/custom/**", "custom-report-dir/custom/**", "cacheable-relocated/**")
+  })
+    .withPropertyName("fixtureProjects")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+    .ignoreEmptyDirectories()
+
   // These are referenced with relative paths in src/test/projects/test.settings.gradle.
   // They need to be declared on the Test task to make sure it runs with the new files.
   inputs.file(rootProject.layout.projectDirectory.file("gradle/libs.versions.toml"))
