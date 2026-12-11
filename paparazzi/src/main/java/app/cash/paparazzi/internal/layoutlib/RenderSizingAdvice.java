@@ -1,5 +1,6 @@
 package app.cash.paparazzi.internal.layoutlib;
 
+import android.view.WindowManager.LayoutParams;
 import net.bytebuddy.asm.Advice;
 
 /**
@@ -40,7 +41,9 @@ final class RenderSizingAdvice {
     private SuppressPrematureTraversal() {}
 
     @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
-    static boolean enter() {
+    static boolean enter(@Advice.FieldValue("mWindowAttributes") LayoutParams attributes) {
+      // A preview window needs local focus before its first traversal can connect an input method.
+      attributes.flags |= LayoutParams.FLAG_LOCAL_FOCUS_MODE;
       return !RenderSizingState.canvasSizedForContent;
     }
   }
