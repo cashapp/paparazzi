@@ -11,6 +11,8 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Publish the GitHub release and push to gh-pages.
 
     steps:
       - name: Checkout
@@ -36,15 +38,19 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SECRET_PASSPHRASE }}
 
       - name: Extract release notes
-        id: release_notes
         uses: ffurrer2/extract-release-notes@v3.1.0
-
-      - name: Create release
-        uses: softprops/action-gh-release@v3.0.5
         with:
-          body: ${{ steps.release_notes.outputs.release_notes }}
+          release_notes_file: ${{ runner.temp }}/release-notes.md
+
+      - name: Publish GitHub release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view -- "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit --draft=false --notes-file "$RUNNER_TEMP/release-notes.md" -- "$GITHUB_REF_NAME"
+          else
+            gh release create --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" -- "$GITHUB_REF_NAME"
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v7.1.0

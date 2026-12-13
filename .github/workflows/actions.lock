@@ -17,7 +17,6 @@ workflows:
         - 'ffurrer2/extract-release-notes@v3.1.0'
         - 'gradle/actions@v6.5.0'
         - 'jamesives/github-pages-deploy-action@releases/v3'
-        - 'softprops/action-gh-release@v3.0.5'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
@@ -46,7 +45,7 @@ dependencies:
         repo_id: 236301928
     'gradle/actions@v6.5.0':
         ref: 'v6.5.0'
-        commit: 'sha1-9de80aa3c95575db3e2f0b073e31fbed0151b9b6'
+        commit: 'sha1-e8fca55a592a1b6a1217db26eec54c8faaf5aceb'
         owner_id: 124156
         repo_id: 743626948
     'jamesives/github-pages-deploy-action@releases/v3':
@@ -54,8 +53,3 @@ dependencies:
         commit: 'sha1-132898c54c57c7cc6b80eb3a89968de8fc283505'
         owner_id: 10888441
         repo_id: 173468816
-    'softprops/action-gh-release@v3.0.5':
-        ref: 'v3.0.5'
-        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
-        owner_id: 2242
-        repo_id: 204253808
