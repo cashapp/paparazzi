@@ -1,5 +1,6 @@
 package app.cash.paparazzi.internal.layoutlib;
 
+import java.util.List;
 import net.bytebuddy.asm.Advice;
 
 /**
@@ -75,7 +76,7 @@ final class RenderSizingAdvice {
   }
 
   /**
-   * Re-records the window composition immediately before drawing it.
+   * Re-records the window composition immediately before drawing multiple windows.
    *
    * <p>Layoutlib records each sub-window's position in ThreadedRenderer's root display list.
    * Relayout can change that position without invalidating the list, including after SHRINK's
@@ -86,8 +87,10 @@ final class RenderSizingAdvice {
     private RefreshWindowComposition() {}
 
     @Advice.OnMethodEnter
-    static void enter(@Advice.This Object renderer) {
-      WindowSizingSupport.refreshWindowComposition(renderer);
+    static void enter(@Advice.This Object renderer, @Advice.Argument(0) List<?> views) {
+      if (views.size() > 1) {
+        WindowSizingSupport.refreshWindowComposition(renderer);
+      }
     }
   }
 
