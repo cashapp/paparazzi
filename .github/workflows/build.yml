@@ -54,6 +54,7 @@ jobs:
         os: [
           # Check https://github.com/actions/runner-images?tab=readme-ov-file#available-images for actual versions for latest
           macOS-latest,
+          macos-26-intel,
         ]
         java-version: [21, 24]
 
