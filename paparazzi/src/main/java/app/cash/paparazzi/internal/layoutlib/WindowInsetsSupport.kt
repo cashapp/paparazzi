@@ -13,7 +13,7 @@ import android.view.WindowRelayoutResult
 import com.android.layoutlib.bridge.impl.Layout
 
 /**
- * Compatibility with Layoutlib 16.2.4's synthetic preview window.
+ * Compatibility with Layoutlib's base window when system UI is shown.
  *
  * Layoutlib seeds its client's inset state, but BridgeWindowSession.relayout returns an empty
  * state. Real framework traversals then discard the seeded sources. This started with
@@ -24,10 +24,10 @@ import com.android.layoutlib.bridge.impl.Layout
  */
 internal object WindowInsetsSupport {
   @JvmStatic
-  fun configurePreviewWindow(window: Window?, content: View?) {
+  fun configureBaseWindow(window: Window?, content: View?) {
     if (window != null && content is Layout && content.insetsFrameProviders.isNotEmpty()) {
       // Layout already owns system-UI placement. The additional PhoneWindow must not inset the
-      // preview content a second time. Configure it before the initial content layout.
+      // snapshot content a second time. Configure it before the initial content layout.
       // Paparazzi uses simulated API 0/latest, for which Layout renders edge-to-edge. Revisit this
       // policy if Paparazzi exposes older simulated platform versions.
       window.setDecorFitsSystemWindows(false)
@@ -52,7 +52,7 @@ internal object WindowInsetsSupport {
     for (view in WindowManagerGlobal.getInstance().windowViews) {
       val root = view.parent as? ViewRootImpl ?: continue
       if (root.windowToken !== token) continue
-      val layout = findPreviewLayout(view) ?: return null
+      val layout = findBaseLayout(view) ?: return null
       if (layout.insetsFrameProviders.isEmpty()) return null
       val state = root.insetsController.state
       if (state.sourceSize() == 0) return null
@@ -79,11 +79,11 @@ internal object WindowInsetsSupport {
     }
   }
 
-  private fun findPreviewLayout(view: View): Layout? {
+  private fun findBaseLayout(view: View): Layout? {
     if (view is Layout) return view
     if (view is ViewGroup) {
       for (index in 0 until view.childCount) {
-        findPreviewLayout(view.getChildAt(index))?.let { return it }
+        findBaseLayout(view.getChildAt(index))?.let { return it }
       }
     }
     return null

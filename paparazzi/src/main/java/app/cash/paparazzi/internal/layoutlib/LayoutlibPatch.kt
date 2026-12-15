@@ -23,7 +23,7 @@ import java.security.ProtectionDomain
  *    ([RenderSizingAdvice.MeasureLayoutComplete], [RenderSizingAdvice.WindowRelayout]).
  * 3. The renderer caches window positions across relayouts
  *    ([RenderSizingAdvice.RefreshWindowComposition]).
- * 4. The synthetic preview window loses its seeded insets on relayout, and its outer decor can
+ * 4. The base window loses its seeded insets on relayout, and its outer decor can
  *    inset content that Layoutlib already positions ([WindowInsetsSupport]).
  *
  * Every layoutlib class is offered to the transformer at first load through the ordinary
