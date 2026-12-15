@@ -18,8 +18,9 @@ import com.android.layoutlib.bridge.impl.Layout
  * Layoutlib seeds its client's inset state, but BridgeWindowSession.relayout returns an empty
  * state. Real framework traversals then discard the seeded sources. This started with
  * https://android.googlesource.com/platform/frameworks/layoutlib/+/ab12e671f5d2be99a9a9a35034df5354c9c4f51d.
- * Retire this workaround when Layoutlib returns the correct state itself. A non-empty upstream
- * reply is never replaced here.
+ * Retire this workaround once Layoutlib returns the seeded state itself, as proposed in
+ * https://android-review.googlesource.com/c/platform/frameworks/layoutlib/+/4469104. A non-empty
+ * upstream reply is never replaced here.
  */
 internal object WindowInsetsSupport {
   @JvmStatic
