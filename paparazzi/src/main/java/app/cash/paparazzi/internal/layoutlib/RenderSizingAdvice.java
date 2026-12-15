@@ -1,9 +1,10 @@
 package app.cash.paparazzi.internal.layoutlib;
 
+import java.util.List;
 import net.bytebuddy.asm.Advice;
 
 /**
- * The three {@link Advice} fragments {@link LayoutlibPatch} inlines into layoutlib.
+ * The {@link Advice} fragments {@link LayoutlibPatch} inlines into layoutlib.
  *
  * <p>Advice bodies are copied into the target method, so they may only reference members that are
  * public in the class file. None of these classes is ever loaded at runtime; only their bytecode is
@@ -71,6 +72,30 @@ final class RenderSizingAdvice {
       newRenderSize = newRenderSize || sizedWidth != width || sizedHeight != height;
       width = sizedWidth;
       height = sizedHeight;
+    }
+  }
+
+  /**
+   * Re-records the window composition immediately before drawing multiple windows.
+   *
+   * <p>Layoutlib records each sub-window's position in ThreadedRenderer's root display list.
+   * Relayout can change that position without invalidating the list, including after SHRINK's
+   * provisional measurement and when a dialog moves between snapshots. Invalidating the views
+   * alone does not refresh those recorded translations or the list of windows being composed.
+   *
+   * <p>Before layoutlib 17, {@code LayoutlibRenderer.setScale} rebuilt this list on every render.
+   * https://android.googlesource.com/platform/frameworks/layoutlib/+/215c7b7241bc02fb859b8c1a3766e59a4a571ca3
+   * skips that when the scale is unchanged. Remove this advice once layoutlib invalidates the
+   * root itself when it draws more than one window.
+   */
+  static final class RefreshWindowComposition {
+    private RefreshWindowComposition() {}
+
+    @Advice.OnMethodEnter
+    static void enter(@Advice.This Object renderer, @Advice.Argument(0) List<?> views) {
+      if (views.size() > 1) {
+        WindowSizingSupport.refreshWindowComposition(renderer);
+      }
     }
   }
 
