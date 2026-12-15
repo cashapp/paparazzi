@@ -24,8 +24,8 @@ import com.android.layoutlib.bridge.impl.Layout
  */
 internal object WindowInsetsSupport {
   @JvmStatic
-  fun configureBaseWindow(window: Window?, content: View?) {
-    if (window != null && content is Layout && content.insetsFrameProviders.isNotEmpty()) {
+  fun configureBaseWindow(window: Window, content: View?) {
+    if (content is Layout && content.insetsFrameProviders.isNotEmpty()) {
       // Layout already owns system-UI placement. The additional PhoneWindow must not inset the
       // snapshot content a second time. Configure it before the initial content layout.
       // Paparazzi uses simulated API 0/latest, for which Layout renders edge-to-edge. Revisit this
@@ -47,8 +47,8 @@ internal object WindowInsetsSupport {
   }
 
   @JvmStatic
-  fun captureInsets(window: IWindow?): InsetsState? {
-    val token = window?.asBinder() ?: return null
+  fun captureInsets(window: IWindow): InsetsState? {
+    val token = window.asBinder()
     for (view in WindowManagerGlobal.getInstance().windowViews) {
       val root = view.parent as? ViewRootImpl ?: continue
       if (root.windowToken !== token) continue
