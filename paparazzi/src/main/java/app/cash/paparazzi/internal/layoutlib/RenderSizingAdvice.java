@@ -82,6 +82,11 @@ final class RenderSizingAdvice {
    * Relayout can change that position without invalidating the list, including after SHRINK's
    * provisional measurement and when a dialog moves between snapshots. Invalidating the views
    * alone does not refresh those recorded translations or the list of windows being composed.
+   *
+   * <p>Before layoutlib 17, {@code LayoutlibRenderer.setScale} rebuilt this list on every render.
+   * https://android.googlesource.com/platform/frameworks/layoutlib/+/215c7b7241bc02fb859b8c1a3766e59a4a571ca3
+   * skips that when the scale is unchanged. Remove this advice once layoutlib invalidates the
+   * root itself when it draws more than one window.
    */
   static final class RefreshWindowComposition {
     private RefreshWindowComposition() {}
