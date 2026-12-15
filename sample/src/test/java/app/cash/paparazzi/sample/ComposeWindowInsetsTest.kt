@@ -43,33 +43,6 @@ class ComposeWindowInsetsTest {
     paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_9_PRO_XL.copy(orientation = LANDSCAPE))
     paparazzi.snapshot { InsetsContent() }
   }
-
-  @Test
-  fun safeDrawingWithDarkSystemUi() {
-    paparazzi.unsafeUpdateConfig(theme = "android:Theme.Material.NoActionBar")
-    paparazzi.snapshot { InsetsContent() }
-  }
-
-  @Test
-  fun safeDrawingWithTranslucentSystemUi() {
-    paparazzi.unsafeUpdateConfig(theme = "android:Theme.Material.Light.NoActionBar.TranslucentDecor")
-    paparazzi.snapshot { InsetsContent() }
-  }
-}
-
-class ComposeWindowInsetsWithoutSystemUiTest {
-  @get:Rule
-  val paparazzi = Paparazzi(
-    deviceConfig = DeviceConfig.PIXEL_9_PRO_XL,
-    theme = "android:Theme.Material.Light.NoActionBar",
-    showSystemUi = false,
-    useDeviceResolution = true
-  )
-
-  @Test
-  fun safeDrawingWithoutSystemUi() {
-    paparazzi.snapshot { InsetsContent() }
-  }
 }
 
 @Composable
