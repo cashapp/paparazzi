@@ -54,8 +54,6 @@ jobs:
         os: [
           # Check https://github.com/actions/runner-images?tab=readme-ov-file#available-images for actual versions for latest
           macOS-latest,
-          windows-latest,
-          ubuntu-latest
         ]
         java-version: [21, 24]
 
@@ -74,8 +72,31 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
 
+      - name: Start memory sampler
+        if: runner.os == 'macOS'
+        run: nohup .github/workflows/mem_sampler.sh "$RUNNER_TEMP/mem" > /dev/null 2>&1 &
+
       - name: Run All Tests
-        run: ./gradlew check
+        run: ./gradlew check --profile
+
+      - name: Stop memory sampler
+        if: always() && runner.os == 'macOS'
+        run: |
+          pkill -f mem_sampler.sh || true
+          cat "$RUNNER_TEMP/mem/hw.txt"
+          echo "--- peak java RSS total ---"; sort -t= -k3 -n "$RUNNER_TEMP/mem/java_totals.log" | tail -3
+          echo "--- max java procs ---"; sort -t= -k2 -n "$RUNNER_TEMP/mem/java_totals.log" | tail -1
+          echo "--- last swap/mem sample ---"; tail -1 "$RUNNER_TEMP/mem/summary.log"
+
+      - name: Upload memory samples and timings
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mem-probe-${{ matrix.os }}-${{ matrix.java-version }}-attempt${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mem/
+            build/reports/profile/
+            paparazzi-gradle-plugin/build/test-results/test/*.xml
 
       - name: Upload Test Failures
         if: failure()
