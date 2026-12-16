@@ -46,6 +46,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import app.cash.paparazzi.agent.InterceptorRegistrar
+import app.cash.paparazzi.internal.FrameDispatcher
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
 import app.cash.paparazzi.internal.PaparazziLifecycleOwner
@@ -57,6 +58,7 @@ import app.cash.paparazzi.internal.SessionParamsBuilder
 import app.cash.paparazzi.internal.interceptors.EditModeInterceptor
 import app.cash.paparazzi.internal.layoutlib.LayoutlibPatch
 import app.cash.paparazzi.internal.layoutlib.RenderSizingState
+import app.cash.paparazzi.internal.layoutlib.updateWindowFocus
 import app.cash.paparazzi.internal.parsers.LayoutPullParser
 import com.android.ide.common.rendering.api.RenderSession
 import com.android.ide.common.rendering.api.Result
@@ -308,6 +310,12 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       // The consumer may not have compose runtime on the classpath, so we don't reference the type.
       var recomposer: Any? = null
+      val dispatcher = if (hasComposeRuntime && fps == -1) {
+        FrameDispatcher(viewGroup.rootView, MAIN_DISPATCHER)
+      } else {
+        null
+      }
+      val doFrame: (Long) -> Unit = dispatcher?.let { it::doFrame } ?: Choreographer_Delegate::doFrame
 
       if (hasComposeRuntime) {
         // During onAttachedToWindow, AbstractComposeView will attempt to resolve its parent's
@@ -320,7 +328,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         // async to our test Handler. By initializing Recomposer with Dispatchers.Main, Delay will now be backed by our test Handler,
         // synchronizing expected behavior.
         WindowRecomposerPolicy.setFactory {
-          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(MAIN_DISPATCHER)
+          val windowRecomposer = it.createLifecycleAwareWindowRecomposer(dispatcher ?: MAIN_DISPATCHER)
           recomposer = windowRecomposer
           return@setFactory windowRecomposer
         }
@@ -340,7 +348,10 @@ public class PaparazziSdk @JvmOverloads constructor(
         lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
       }
 
+      context.updateWindowFocus()
       viewGroup.addView(modifiedView)
+      // Attaching Compose content can create a dialog before its first traversal.
+      context.updateWindowFocus()
       // Only the non-NORMAL modes derive the canvas from the content, so only those can present a
       // stale canvas to a traversal. Suppressing in NORMAL would skip a measure pass that content
       // subcomposed during measure, such as a Dialog inside a Scaffold, depends on to exist at all.
@@ -351,7 +362,7 @@ public class PaparazziSdk @JvmOverloads constructor(
 
         // If we have pendingTasks run recomposer to ensure we get the correct frame.
         var hasPendingWork = false
-        withTime(nowNanos) {
+        withTime(nowNanos, doFrame = doFrame) {
           resetExpandBaseline()
           val result = renderSession.render(true)
           if (result.status == ERROR_UNKNOWN) {
@@ -366,7 +377,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         }
 
         if (hasPendingWork) {
-          withTime(nowNanos) {
+          withTime(nowNanos, doFrame = doFrame) {
             resetExpandBaseline()
             val result = renderSession.render(true)
             if (result.status == ERROR_UNKNOWN) {
@@ -424,7 +435,12 @@ public class PaparazziSdk @JvmOverloads constructor(
   private fun RenderSession.readLogicalImage(): BufferedImage =
     checkNotNull(recyclableImage) { "Render session produced no image" }.use { it.copy }
 
-  private fun withTime(timeNanos: Long, tickVsync: Boolean = true, block: () -> Unit) {
+  private fun withTime(
+    timeNanos: Long,
+    tickVsync: Boolean = true,
+    doFrame: (Long) -> Unit = Choreographer_Delegate::doFrame,
+    block: () -> Unit
+  ) {
     val frameNanos = timeNanos
 
     // Execute the block at the requested time.
@@ -448,7 +464,7 @@ public class PaparazziSdk @JvmOverloads constructor(
         lastFrameTimeNanos = currentTimeNanos
         vsyncNanos += elapsed ?: VSYNC_INTERVAL_NANOS
       }
-      Choreographer_Delegate.doFrame(vsyncNanos)
+      doFrame(vsyncNanos)
       // `doFrame` publishes its argument into `sChoreographerTime`, which
       // [com.android.layoutlib.bridge.SessionInteractiveData.getNanosTime] folds into the clock
       // [System_Delegate.nanoTime] reports.
