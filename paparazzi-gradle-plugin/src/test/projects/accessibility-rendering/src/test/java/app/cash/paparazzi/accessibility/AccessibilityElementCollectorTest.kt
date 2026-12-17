@@ -1,6 +1,17 @@
 package app.cash.paparazzi.accessibility
 
 import android.graphics.Rect
+import android.view.View
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -16,6 +27,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +35,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.Snapshot
 import app.cash.paparazzi.SnapshotHandler
@@ -43,6 +58,8 @@ class AccessibilityElementCollectorTest {
       override fun close() = Unit
     }
   )
+
+  private val collector = AccessibilityElementCollector()
 
   @Test
   fun `merged controls retain structured metadata and legend order`() {
@@ -194,6 +211,255 @@ class AccessibilityElementCollectorTest {
 
     assertThat(requireNotNull(labels)).containsExactly("First", "Second", "Third", "Last").inOrder()
     assertThat(requireNotNull(nodeIds)).containsNoDuplicates()
+  }
+
+  @Test
+  fun `non-merging parent with content description does not suppress missing description on child`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      SemanticsLayout(
+        Modifier
+          .drawWithContent {
+            drawContent()
+            elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+          }
+          .semantics { contentDescription = "Container description" }
+      ) {
+        SemanticsLayout(
+          Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button) {}
+        )
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    val buttonElement = collected.firstOrNull { it.role == "Button" || it.id.contains("Button") }
+    assertThat(buttonElement).isNotNull()
+    assertThat(buttonElement!!.isMissingDescription).isTrue()
+    assertThat(buttonElement.id).contains(MISSING_DESCRIPTION_LABEL)
+  }
+
+  @Test
+  fun `labeled merging parent does not cover separately focusable unlabeled child`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      SemanticsLayout(
+        Modifier
+          .drawWithContent {
+            drawContent()
+            elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+          }
+          .semantics(mergeDescendants = true) { contentDescription = "Container description" }
+      ) {
+        SemanticsLayout(
+          Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button) {}
+        )
+      }
+    }
+
+    // The clickable child is its own merge boundary, so TalkBack announces it without the parent's label.
+    val collected = requireNotNull(elements)
+    val missing = collected.filter { it.isMissingDescription }
+    assertThat(missing).hasSize(1)
+    assertThat(missing.single().legendText).contains("Button")
+  }
+
+  @Test
+  fun `merging parent with grandchild label does not cover separately focusable unlabeled child`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      SemanticsLayout(
+        Modifier
+          .drawWithContent {
+            drawContent()
+            elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+          }
+          .semantics(mergeDescendants = true) {}
+      ) {
+        SemanticsLayout {
+          SemanticsLayout(Modifier.semantics { contentDescription = "Descendant label" })
+        }
+        SemanticsLayout(
+          Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button) {}
+        )
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    val missing = collected.filter { it.isMissingDescription }
+    assertThat(missing).hasSize(1)
+    assertThat(missing.single().legendText).contains("Button")
+  }
+
+  @Test
+  fun `interactive child absorbed by labeled merging parent is not flagged`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      SemanticsLayout(
+        Modifier
+          .drawWithContent {
+            drawContent()
+            elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+          }
+          .semantics(mergeDescendants = true) { contentDescription = "Container description" }
+      ) {
+        // Not a merge boundary of its own, so its click action is merged into the labeled parent.
+        SemanticsLayout(
+          Modifier
+            .size(48.dp)
+            .semantics { onClick { true } }
+        )
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    assertThat(collected).isNotEmpty()
+    assertThat(collected.none { it.isMissingDescription }).isTrue()
+  }
+
+  @Test
+  fun `unlabeled IconButton inside clickable Card is flagged`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      Box(
+        Modifier.drawWithContent {
+          drawContent()
+          elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+        }
+      ) {
+        Card(onClick = {}) {
+          Row {
+            Text("Notifications")
+            IconButton(onClick = {}) {
+              Icon(Icons.Default.Favorite, contentDescription = null)
+            }
+          }
+        }
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    val missing = collected.filter { it.isMissingDescription }
+    assertThat(missing).hasSize(1)
+    assertThat(missing.single().legendText).contains("Button")
+    assertThat(collected.any { !it.isMissingDescription && it.contentDescription.contains("Notifications") }).isTrue()
+  }
+
+  @Test
+  fun `unlabeled IconButton inside clickable Row is flagged`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      Box(
+        Modifier.drawWithContent {
+          drawContent()
+          elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+        }
+      ) {
+        Row(Modifier.clickable {}) {
+          Text("Wi-Fi")
+          IconButton(onClick = {}) {
+            Icon(Icons.Default.Favorite, contentDescription = null)
+          }
+        }
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    val missing = collected.filter { it.isMissingDescription }
+    assertThat(missing).hasSize(1)
+    assertThat(missing.single().legendText).contains("Button")
+  }
+
+  @Test
+  fun `inline text link inside clickable Row is not flagged`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      Box(
+        Modifier.drawWithContent {
+          drawContent()
+          elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+        }
+      ) {
+        Row(Modifier.clickable {}) {
+          Text(
+            buildAnnotatedString {
+              append("Read the ")
+              pushLink(LinkAnnotation.Clickable(tag = "terms") {})
+              append("terms")
+              pop()
+            }
+          )
+        }
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    assertThat(collected).isNotEmpty()
+    assertThat(collected.none { it.isMissingDescription }).isTrue()
+  }
+
+  @Test
+  fun `merging parent without label does not suppress missing description on child`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      SemanticsLayout(
+        Modifier
+          .drawWithContent {
+            drawContent()
+            elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+          }
+          .semantics(mergeDescendants = true) {}
+      ) {
+        SemanticsLayout(
+          Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button) {}
+        )
+      }
+    }
+
+    val collected = requireNotNull(elements)
+    assertThat(collected.any { it.isMissingDescription }).isTrue()
+  }
+
+  @Test
+  fun `unlabeled interactive node retains role and state in legend without duplication`() {
+    var elements: Set<AccessibilityElement>? = null
+    paparazzi.snapshot {
+      val root = LocalView.current as ViewRootForTest
+      SemanticsLayout(
+        Modifier
+          .drawWithContent {
+            drawContent()
+            elements = collector.collect((root.view.parent as? View) ?: root.view, null)
+          }
+          .semantics {
+            role = Role.Checkbox
+            toggleableState = ToggleableState.On
+            stateDescription = "Unavailable"
+          }
+      )
+    }
+
+    val collected = requireNotNull(elements)
+    assertThat(collected).hasSize(1)
+    val element = collected.first()
+    assertThat(element.isMissingDescription).isTrue()
+    assertThat(element.legendText)
+      .isEqualTo("<missing-description>, Unavailable, <toggleable>: checked, Checkbox")
   }
 
   @Composable
