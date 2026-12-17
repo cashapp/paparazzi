@@ -21,7 +21,6 @@ import app.cash.paparazzi.Differ.DiffResult.Different
 import app.cash.paparazzi.Differ.DiffResult.Identical
 import app.cash.paparazzi.Differ.DiffResult.Similar
 import app.cash.paparazzi.internal.apng.ApngWriter
-import app.cash.paparazzi.internal.differs.OffByTwo
 import okio.Path.Companion.toPath
 import java.awt.AlphaComposite
 import java.awt.Color
@@ -57,9 +56,8 @@ internal object ImageUtils {
     failureDir: File,
     differ: Differ
   ) {
-    val normalizedGolden = normalizeGoldenImage(goldenImage)
-    if (maxPercentDifferent >= 0 && imagesMatch(normalizedGolden, image, differ)) return
-    val (deltaImage, percentDifference) = compareImages(normalizedGolden, image, differ)
+    if (goldenImage.hasSamePixels(image)) return
+    val (deltaImage, percentDifference) = compareImages(goldenImage, image, differ)
 
     val goldenImageWidth = goldenImage.width
     val goldenImageHeight = goldenImage.height
@@ -134,7 +132,15 @@ internal object ImageUtils {
 
   @Throws(IOException::class)
   fun compareImages(goldenImage: BufferedImage, image: BufferedImage, differ: Differ): Pair<BufferedImage, Float> {
-    val goldenImage = normalizeGoldenImage(goldenImage)
+    var goldenImage = goldenImage
+    if (goldenImage.type != TYPE_INT_ARGB) {
+      val temp = BufferedImage(goldenImage.width, goldenImage.height, TYPE_INT_ARGB)
+      temp.graphics.drawImage(goldenImage, 0, 0, null)
+      goldenImage = temp
+    }
+    if (TYPE_INT_ARGB != goldenImage.type) {
+      throw IllegalStateException("expected:<$TYPE_INT_ARGB> but was:<${goldenImage.type}>")
+    }
 
     differ.compare(goldenImage, image).let { result ->
       return when (result) {
@@ -142,19 +148,6 @@ internal object ImageUtils {
         is Similar -> result.delta to 0f
         is Different -> result.delta to result.percentDifference
       }
-    }
-  }
-
-  // Only the built-in differ can use this shortcut: custom differs must always be invoked.
-  fun imagesMatch(goldenImage: BufferedImage, image: BufferedImage, differ: Differ): Boolean =
-    differ === OffByTwo && OffByTwo.isSimilar(goldenImage, image)
-
-  private fun normalizeGoldenImage(image: BufferedImage): BufferedImage {
-    if (image.type == TYPE_INT_ARGB) return image
-    return BufferedImage(image.width, image.height, TYPE_INT_ARGB).apply {
-      val g = createGraphics()
-      g.drawImage(image, 0, 0, null)
-      g.dispose()
     }
   }
 
@@ -312,3 +305,47 @@ internal object ImageUtils {
 }
 
 private const val MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT: Int = 12
+
+/** Returns true if [other] has the same dimensions and exact ARGB pixels. */
+internal fun BufferedImage.hasSamePixels(other: BufferedImage): Boolean {
+  if (width != other.width || height != other.height) return false
+  val row = IntArray(width)
+  val otherRow = IntArray(width)
+  for (y in 0 until height) {
+    readArgbRow(this, y, row)
+    readArgbRow(other, y, otherRow)
+    if (!row.contentEquals(otherRow)) return false
+  }
+  return true
+}
+
+internal fun readArgbRow(image: BufferedImage, y: Int, row: IntArray) {
+  when (image.type) {
+    TYPE_INT_ARGB, BufferedImage.TYPE_INT_ARGB_PRE -> {
+      image.raster.getDataElements(0, y, image.width, 1, row)
+      // coerceData changes the alpha state without updating the image type.
+      if (!image.isAlphaPremultiplied) return
+      val components = unpremultipliedComponents
+      for (x in row.indices) {
+        val pixel = row[x]
+        val alpha = pixel ushr 24
+        if (alpha == 255) continue
+        val offset = alpha shl 8
+        row[x] = (alpha shl 24) or
+          (components[offset or (pixel shr 16 and 0xFF)] shl 16) or
+          (components[offset or (pixel shr 8 and 0xFF)] shl 8) or
+          components[offset or (pixel and 0xFF)]
+      }
+    }
+    else -> image.getRGB(0, y, image.width, 1, row, 0, image.width)
+  }
+}
+
+// Use the JDK's conversion, including its rounding, once per possible alpha/component pair.
+// Layoutlib supplies premultiplied images; getRGB otherwise repeats this conversion per pixel.
+private val unpremultipliedComponents: IntArray by lazy {
+  val model = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB_PRE).colorModel
+  IntArray(256 * 256) { index ->
+    model.getBlue((index shr 8 shl 24) or (index and 0xFF))
+  }
+}
