@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'app.cash.paparazzi'
+}
+
+android {
+  namespace = 'app.cash.paparazzi.plugin.test'
+  compileSdk = libs.versions.compileSdk.get() as int
+  defaultConfig {
+    minSdk = libs.versions.minSdk.get() as int
+  }
+  compileOptions {
+    sourceCompatibility = libs.versions.javaTarget.get()
+    targetCompatibility = libs.versions.javaTarget.get()
+  }
+}
+
+dependencies {
+  // work-runtime 2.10.0 depends on room-ktx, but 2.11.2 does not, so androidx.room.ktx is only on
+  // the main runtime classpath.
+  implementation 'androidx.work:work-runtime-ktx:2.10.0'
+  testImplementation 'androidx.work:work-runtime-ktx:2.11.2'
+  // com.example.mylibrary is only on the unit test runtime classpath.
+  testImplementation files('libs/test-only.aar')
+}
