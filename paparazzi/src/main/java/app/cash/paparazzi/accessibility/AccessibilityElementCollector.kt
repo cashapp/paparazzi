@@ -387,25 +387,18 @@ internal class AccessibilityElementCollector {
   }
 
   /**
-   * Whether an ancestor's label is announced for this node, covering its lack of an individual label.
+   * Whether this node is announced through an ancestor's label rather than on its own.
    *
-   * Only suppresses warnings when the parent label is actually announced for this node (e.g. when
-   * an ancestor merges descendants and has a label, or when a parent text node covers the child),
-   * rather than suppressing any child whenever parent?.hasLabel() is true.
+   * Nodes are visited from the merged tree, so a descendant absorbed by a `mergeDescendants`
+   * ancestor never reaches this check. A node that does is its own merge boundary (for example an
+   * IconButton inside a clickable Card or Row): TalkBack focuses and announces it independently,
+   * without the ancestor's label, so an ancestor never covers it.
+   *
+   * The exception is an inline text link ([androidx.compose.ui.text.LinkAnnotation]). It is a
+   * clickable child node, but TalkBack reaches it as a span of the enclosing text, which names it.
    */
-  private fun SemanticsNode.isCoveredByParentLabel(): Boolean {
-    var current = parent
-    while (current != null) {
-      if (current.config.isMergingSemanticsOfDescendants) {
-        return current.findAllUnmergedNodes().any { it.hasLabel() }
-      }
-      if (current.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() }) {
-        return true
-      }
-      current = current.parent
-    }
-    return false
-  }
+  private fun SemanticsNode.isCoveredByParentLabel(): Boolean =
+    config.getOrNull(SemanticsProperties.LinkTestMarker) != null
 
   private companion object {
     private val INTERACTIVE_ROLES = setOf("Button", "Checkbox", "Switch", "RadioButton", "Tab")
