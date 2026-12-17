@@ -312,40 +312,30 @@ internal fun BufferedImage.hasSamePixels(other: BufferedImage): Boolean {
   val row = IntArray(width)
   val otherRow = IntArray(width)
   for (y in 0 until height) {
-    readArgbRow(this, y, row)
-    readArgbRow(other, y, otherRow)
+    readRow(y, row)
+    other.readRow(y, otherRow)
     if (!row.contentEquals(otherRow)) return false
   }
   return true
 }
 
-internal fun readArgbRow(image: BufferedImage, y: Int, row: IntArray) {
-  when (image.type) {
+internal fun BufferedImage.readRow(y: Int, row: IntArray) {
+  when (type) {
     TYPE_INT_ARGB, BufferedImage.TYPE_INT_ARGB_PRE -> {
-      image.raster.getDataElements(0, y, image.width, 1, row)
+      raster.getDataElements(0, y, width, 1, row)
       // coerceData changes the alpha state without updating the image type.
-      if (!image.isAlphaPremultiplied) return
-      val components = unpremultipliedComponents
-      for (x in row.indices) {
-        val pixel = row[x]
-        val alpha = pixel ushr 24
-        if (alpha == 255) continue
-        val offset = alpha shl 8
-        row[x] = (alpha shl 24) or
-          (components[offset or (pixel shr 16 and 0xFF)] shl 16) or
-          (components[offset or (pixel shr 8 and 0xFF)] shl 8) or
-          components[offset or (pixel and 0xFF)]
-      }
+      if (!isAlphaPremultiplied) return
+      for (x in row.indices) row[x] = unpremultiply(row[x])
     }
-    else -> image.getRGB(0, y, image.width, 1, row, 0, image.width)
+    else -> getRGB(0, y, width, 1, row, 0, width)
   }
 }
 
-// Use the JDK's conversion, including its rounding, once per possible alpha/component pair.
-// Layoutlib supplies premultiplied images; getRGB otherwise repeats this conversion per pixel.
-private val unpremultipliedComponents: IntArray by lazy {
-  val model = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB_PRE).colorModel
-  IntArray(256 * 256) { index ->
-    model.getBlue((index shr 8 shl 24) or (index and 0xFF))
-  }
+// DirectColorModel's conversion, so the result matches getRGB.
+private fun unpremultiply(pixel: Int): Int {
+  val a = pixel ushr 24
+  if (a == 255) return pixel
+  if (a == 0) return 0
+  fun c(shift: Int) = ((pixel shr shift and 0xFF) * 255.0f / a + 0.5f).toInt()
+  return (a shl 24) or (c(16) shl 16) or (c(8) shl 8) or c(0)
 }
