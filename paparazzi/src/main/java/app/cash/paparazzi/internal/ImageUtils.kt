@@ -50,22 +50,25 @@ internal object ImageUtils {
   @Throws(IOException::class)
   fun assertImageSimilar(
     relativePath: String,
-    goldenImage: BufferedImage,
+    goldenImage: BufferedImage?,
     image: BufferedImage,
     maxPercentDifferent: Double,
     failureDir: File,
     differ: Differ
   ) {
-    val (deltaImage, percentDifference) = compareImages(goldenImage, image, differ)
+    // Use a transparent placeholder to render the delta when the golden is missing.
+    val comparisonImage = goldenImage ?: BufferedImage(image.width, image.height, TYPE_INT_ARGB)
+    val (deltaImage, percentDifference) = compareImages(comparisonImage, image, differ)
 
-    val goldenImageWidth = goldenImage.width
-    val goldenImageHeight = goldenImage.height
+    val goldenImageWidth = comparisonImage.width
+    val goldenImageHeight = comparisonImage.height
 
     val imageWidth = image.width
     val imageHeight = image.height
 
     val imageName = getName(relativePath)
     var error = when {
+      goldenImage == null -> "Missing golden image at $relativePath"
       percentDifference > maxPercentDifferent -> "Images differ (by %f%%)".format(percentDifference)
       abs(goldenImageWidth - imageWidth) >= 2 ->
         "Widths differ too much for $imageName: ${goldenImageWidth}x$goldenImageHeight vs ${imageWidth}x$imageHeight"
