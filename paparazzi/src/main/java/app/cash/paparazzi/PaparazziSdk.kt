@@ -146,8 +146,12 @@ public class PaparazziSdk @JvmOverloads constructor(
     if (!isInitialized) {
       registerViewEditModeInterception()
 
-      LayoutlibPatch.install(ByteBuddyAgent.install())
+      val instrumentation = ByteBuddyAgent.install()
+      // Installing the patch loads android.view.View, and its interceptor can't be applied to an
+      // already-loaded View.
       InterceptorRegistrar.registerMethodInterceptors()
+      LayoutlibPatch.install(instrumentation)
+      LayoutlibPatch.verifyApplied()
     }
   }
 
@@ -186,8 +190,6 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
 
     bridgeRenderSession = createBridgeSession(renderSession, renderSession.inflate())
-    // inflate() has now loaded every class the patch targets.
-    LayoutlibPatch.verifyApplied()
     // inflate() runs a real ViewRootImpl traversal, which instantiates the AnimationHandler
     // before any test code runs. Keep the "no handler outside a snapshot" invariant.
     AnimationHandler.sAnimatorHandler.set(null)
