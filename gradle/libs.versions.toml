@@ -8,7 +8,7 @@ javaTarget = "21"
 junitPlatform = "6.1.3"
 kotlin = "2.4.21"
 ksp = "2.3.15"
-layoutlib = "17.0.3"
+layoutlib = "17.0.4"
 moshi = "1.15.2"
 
 minSdk = "25"
