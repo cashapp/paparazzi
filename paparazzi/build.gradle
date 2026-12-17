@@ -44,7 +44,17 @@ dependencies {
   api libs.tools.layoutlib
   api libs.tools.layoutlib.api
   api libs.tools.ninepatch
-  api libs.tools.sdkCommon
+  api(libs.tools.sdkCommon) {
+    // Only resource merging, SDK management and APK signing use these, and Paparazzi does none of
+    // them. Their old versions get flagged by vulnerability scanners in every project using Paparazzi.
+    exclude group: 'org.glassfish.jaxb'
+    exclude group: 'org.bouncycastle'
+  }
+  constraints {
+    api('org.apache.commons:commons-lang3:3.18.0') {
+      because 'commons-compress, via sdk-common, requests 3.16.0, which has CVE-2025-48924'
+    }
+  }
   api libs.kxml2
   api libs.junit
   api libs.androidx.annotations

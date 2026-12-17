@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+* Stop pulling in sdk-common's unused jaxb and Bouncy Castle dependencies, and require commons-lang3 3.18.0, so vulnerability scanners no longer flag them in projects using Paparazzi
+
 ## [2.0.0-alpha05.1] - 2026-09-28
 
 This release swaps layoutlib's simplified window and render model for the framework's, so behavior follows the platform as it changes. Dialogs, popups and sheets are real windows with their own `ViewRootImpl`, giving z-order, dimming and per-window insets that match the device. Measure, layout and pre-draw run through `ViewRootImpl.doTraversal()`, and each render session owns its `Looper`.
