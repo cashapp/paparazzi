@@ -45,7 +45,7 @@ internal object LayoutlibPatch {
     val advice: Class<*>
   ) {
     val internalName: String = binaryName.replace('.', '/')
-    var status: String = "class never loaded"
+    var status: String = "not transformed"
     val applied: Boolean get() = status == APPLIED
   }
 
@@ -92,21 +92,19 @@ internal object LayoutlibPatch {
   fun install(instrumentation: Instrumentation) {
     if (installed) return
     installed = true
-    instrumentation.addTransformer(Transformer(), true)
-
-    // Paparazzi installs this on its first render, but another test in the same JVM can already
-    // have loaded a target (for example `ViewRootImpl`, which reflecting over an Activity pulls in).
-    // A load-time transformer never sees those, so retransform them. `Advice` only rewrites method
-    // bodies, which retransformation allows.
+    // Load every target now and patch it by retransformation, so the patch applies the same way
+    // whether or not another test in this JVM already loaded it.
     val loader = LayoutlibPatch::class.java.classLoader
-    val preloaded = instrumentation.allLoadedClasses.filter { loaded ->
-      loaded.classLoader === loader &&
-        targets.any { it.binaryName == loaded.name } &&
-        instrumentation.isModifiableClass(loaded)
+    val classes = targets.mapNotNull { target ->
+      try {
+        Class.forName(target.binaryName, false, loader)
+      } catch (e: ClassNotFoundException) {
+        target.status = "class not found"
+        null
+      }
     }
-    if (preloaded.isNotEmpty()) {
-      instrumentation.retransformClasses(*preloaded.toTypedArray())
-    }
+    instrumentation.addTransformer(Transformer(), true)
+    instrumentation.retransformClasses(*classes.toTypedArray())
   }
 
   /**
@@ -114,8 +112,7 @@ internal object LayoutlibPatch {
    *
    * The JVM swallows anything thrown out of [ClassFileTransformer.transform] and quietly keeps the
    * untransformed class, and `Advice` is a no-op when its method matcher matches nothing, so
-   * neither a renamed target nor a re-signatured one fails on its own. Callers must invoke this
-   * once the targets are known to have been loaded.
+   * neither a renamed target nor a re-signatured one fails on its own.
    */
   fun verifyApplied() {
     val broken = targets.filterNot { it.applied }
