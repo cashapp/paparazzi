@@ -47,7 +47,7 @@ class HtmlReportWriterTest {
     setRGB(0, 0, 0xFFFFFFFF.toInt())
   }
   private val anyImageHash = "5007e8fef3bc5eeffa89d2797c63768390460f90"
-  private val anyVideoHash = "e03af44d3fe225ffc662e32274bd90a51802d41d"
+  private val anyVideoHash = "74b808af109287dadc736bd8580493d2d601c04a"
 
   @Test
   fun happyPathImages() {

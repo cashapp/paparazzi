@@ -175,7 +175,7 @@ public class HtmlReportWriter @JvmOverloads constructor(
     val hashingSink = HashingSink.sha1(blackholeSink())
     hashingSink.buffer().use { sink ->
       if (fps != -1) {
-        sink.writeUtf8("fps:$fps\n")
+        sink.writeInt(fps)
       }
       for (hash in lines) {
         sink.writeUtf8(hash)
