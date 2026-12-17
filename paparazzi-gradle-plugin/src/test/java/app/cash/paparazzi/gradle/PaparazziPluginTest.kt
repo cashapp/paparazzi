@@ -1664,6 +1664,20 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun testClasspathResources() {
+    val fixtureRoot = File("src/test/projects/test-classpath-resources")
+
+    gradleRunner
+      .withArguments("module:testDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val config = File(fixtureRoot, "module/build/intermediates/paparazzi/debug/resources.json").loadConfig()
+    assertThat(config.resourcePackageNames).containsNoDuplicates()
+    assertThat(config.resourcePackageNames).contains("com.example.mylibrary")
+    assertThat(config.resourcePackageNames).doesNotContain("androidx.room.ktx")
+  }
+
+  @Test
   fun compose() {
     val fixtureRoot = File("src/test/projects/compose")
     gradleRunner
