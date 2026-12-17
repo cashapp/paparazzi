@@ -331,7 +331,8 @@ internal fun BufferedImage.readRow(y: Int, row: IntArray) {
   }
 }
 
-// DirectColorModel's conversion, so the result matches getRGB.
+// DirectColorModel's conversion, so the result matches getRGB:
+// https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.desktop/share/classes/java/awt/image/DirectColorModel.java#L321-L332
 private fun unpremultiply(pixel: Int): Int {
   val a = pixel ushr 24
   if (a == 255) return pixel
