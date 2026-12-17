@@ -20,6 +20,7 @@ import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziJson
 import app.cash.paparazzi.internal.apng.ApngReader
 import app.cash.paparazzi.internal.apng.ApngWriter
+import app.cash.paparazzi.internal.hasSamePixels
 import com.google.common.base.CharMatcher
 import com.google.common.io.Files
 import okio.BufferedSink
@@ -123,13 +124,13 @@ public class HtmlReportWriter @JvmOverloads constructor(
               snapshotFile.copyTo(target = goldenFile, overwrite = true)
             }
           } else {
-            val result = ImageUtils.compareImages(
-              goldenImage = ImageIO.read(goldenFile),
-              image = ImageIO.read(snapshotFile),
-              differ = differ
-            )
-            if (result.second > maxPercentDifference) {
-              snapshotFile.copyTo(target = goldenFile, overwrite = true)
+            val goldenImage = ImageIO.read(goldenFile)
+            val snapshotImage = ImageIO.read(snapshotFile)
+            if (!goldenImage.hasSamePixels(snapshotImage)) {
+              val result = ImageUtils.compareImages(goldenImage, snapshotImage, differ)
+              if (result.second > maxPercentDifference) {
+                snapshotFile.copyTo(target = goldenFile, overwrite = true)
+              }
             }
           }
         }
@@ -147,6 +148,7 @@ public class HtmlReportWriter @JvmOverloads constructor(
           val goldenFrame = goldenReader.readNextFrame() ?: return true
           val snapshotFrame = snapshotReader.readNextFrame() ?: return true
           if (goldenReader.getFps() != snapshotReader.getFps()) return true
+          if (goldenFrame.hasSamePixels(snapshotFrame)) continue
           val (_, percentDifferent) = ImageUtils.compareImages(goldenFrame, snapshotFrame, differ)
           if (percentDifferent > maxPercentDifference) return true
         }
