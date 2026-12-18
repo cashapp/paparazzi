@@ -39,16 +39,24 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
@@ -629,6 +637,76 @@ class AccessibilityRenderingTest {
         Text("Balance")
         Text("   ")
         Text("$100.00")
+      }
+    }
+  }
+
+  @Test
+  fun `verify merged control legend excludes filtered labels`() {
+    paparazzi.snapshot {
+      Column(
+        modifier = Modifier.semantics(mergeDescendants = true) {
+          role = Role.Checkbox
+          stateDescription = "Unavailable"
+          toggleableState = ToggleableState.On
+          disabled()
+        }
+      ) {
+        Text("Notifications")
+        Text("   ")
+        Text("Alerts")
+        Text("Transparent label", modifier = Modifier.alpha(0f).semantics { heading() })
+        Text("Hidden label", modifier = Modifier.semantics { hideFromAccessibility() })
+      }
+    }
+  }
+
+  @Test
+  fun `verify merged node with only filtered labels is not in legend`() {
+    paparazzi.snapshot {
+      Column {
+        Text("Visible")
+        Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+          Text("   ")
+          Text("Transparent label", modifier = Modifier.alpha(0f))
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `verify selected state is only shown for tabs`() {
+    paparazzi.snapshot {
+      Column {
+        Text(
+          text = "Step",
+          modifier = Modifier.semantics {
+            role = Role.Tab
+            selected = true
+            stateDescription = "Completed"
+          }
+        )
+        Text(
+          text = "Option",
+          modifier = Modifier.semantics {
+            selected = true
+            stateDescription = "Completed"
+          }
+        )
+      }
+    }
+  }
+
+  @Test
+  fun `verify traversalIndex group keeps descendant order`() {
+    paparazzi.snapshot {
+      Column {
+        Text(text = "Last", modifier = Modifier.semantics { traversalIndex = 1f })
+        Column(modifier = Modifier.semantics { traversalIndex = -1f }) {
+          Text("First")
+          Text("Second")
+        }
+        Text("Third")
       }
     }
   }
