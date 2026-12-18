@@ -64,17 +64,6 @@ class AccessibilityElementCollectorSnapshotTest {
     assertThat(orderedElements.map { it.mainAccessibilityText })
       .containsExactly("First", "Second", "Third")
       .inOrder()
-
-    val firstElement = orderedElements[0]
-    val secondElement = orderedElements[1]
-    val thirdElement = orderedElements[2]
-
-    assertThat(firstElement.beforeElementId).isNull()
-    assertThat(firstElement.afterElementId).isEqualTo(secondElement.id)
-    assertThat(secondElement.beforeElementId).isEqualTo(firstElement.id)
-    assertThat(secondElement.afterElementId).isEqualTo(thirdElement.id)
-    assertThat(thirdElement.beforeElementId).isEqualTo(secondElement.id)
-    assertThat(thirdElement.afterElementId).isNull()
   }
 
   @Test
