@@ -16,7 +16,7 @@ android {
 }
 
 dependencies {
-  testImplementation 'androidx.activity:activity-compose:1.13.0'
+  testImplementation 'androidx.activity:activity-compose:1.13.1'
   testImplementation libs.truth
 }
 
