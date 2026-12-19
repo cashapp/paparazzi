@@ -155,8 +155,7 @@ public class PaparazziSdk @JvmOverloads constructor(
     RenderSizingState.reset()
 
     if (!isInitialized) {
-      // The callback is only consumed here: later sessions copy sessionParamsBuilder, which keeps this
-      // instance. Building and initializing one per test would rescan every R class for nothing.
+      // Later sessions copy sessionParamsBuilder, which keeps this callback.
       val layoutlibCallback =
         PaparazziCallback(logger, environment.packageName, environment.resourcePackageNames)
       layoutlibCallback.initResources()
