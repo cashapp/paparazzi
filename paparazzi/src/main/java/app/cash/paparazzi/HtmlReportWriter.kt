@@ -18,10 +18,13 @@ package app.cash.paparazzi
 import app.cash.paparazzi.SnapshotHandler.FrameHandler
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziJson
+import app.cash.paparazzi.internal.apng.ApngReader
 import app.cash.paparazzi.internal.apng.ApngWriter
+import app.cash.paparazzi.internal.hasSamePixels
 import com.google.common.base.CharMatcher
 import com.google.common.io.Files
 import okio.BufferedSink
+import okio.FileSystem
 import okio.HashingSink
 import okio.Path.Companion.toPath
 import okio.blackholeSink
@@ -106,7 +109,9 @@ public class HtmlReportWriter @JvmOverloads constructor(
       override fun close() {
         if (hashes.isEmpty()) return
         writer.close()
-        val snapshotFile = File(snapshotDir, "${hash(hashes)}.png")
+        // Frame timing is part of a video's contents, even when all its pixels are unchanged.
+        val snapshotHash = hash(hashes, fps)
+        val snapshotFile = File(snapshotDir, "$snapshotHash.png")
         Files.move(snapshotTmpFile, snapshotFile)
         snapshotTmpFile.delete()
 
@@ -114,14 +119,18 @@ public class HtmlReportWriter @JvmOverloads constructor(
           val goldenFile = File(goldenDir, snapshot.toFileName("_", "png"))
           if (!overwriteOnMaxPercentDifference || !goldenFile.exists()) {
             snapshotFile.copyTo(target = goldenFile, overwrite = true)
-          } else {
-            val result = ImageUtils.compareImages(
-              goldenImage = ImageIO.read(goldenFile),
-              image = ImageIO.read(snapshotFile),
-              differ = differ
-            )
-            if (result.second > maxPercentDifference) {
+          } else if (fps != -1) {
+            if (apngExceedsThreshold(snapshotFile, goldenFile)) {
               snapshotFile.copyTo(target = goldenFile, overwrite = true)
+            }
+          } else {
+            val goldenImage = ImageIO.read(goldenFile)
+            val snapshotImage = ImageIO.read(snapshotFile)
+            if (!goldenImage.hasSamePixels(snapshotImage)) {
+              val result = ImageUtils.compareImages(goldenImage, snapshotImage, differ)
+              if (result.second > maxPercentDifference) {
+                snapshotFile.copyTo(target = goldenFile, overwrite = true)
+              }
             }
           }
         }
@@ -129,6 +138,23 @@ public class HtmlReportWriter @JvmOverloads constructor(
         shots += snapshot.copy(file = snapshotFile.toJsonPath())
       }
     }
+  }
+
+  private fun apngExceedsThreshold(snapshotFile: File, goldenFile: File): Boolean {
+    ApngReader(FileSystem.SYSTEM.openReadOnly(goldenFile.path.toPath())).use { goldenReader ->
+      ApngReader(FileSystem.SYSTEM.openReadOnly(snapshotFile.path.toPath())).use { snapshotReader ->
+        if (goldenReader.frameCount != snapshotReader.frameCount) return true
+        while (!goldenReader.isFinished() && !snapshotReader.isFinished()) {
+          val goldenFrame = goldenReader.readNextFrame() ?: return true
+          val snapshotFrame = snapshotReader.readNextFrame() ?: return true
+          if (goldenReader.getFps() != snapshotReader.getFps()) return true
+          if (goldenFrame.hasSamePixels(snapshotFrame)) continue
+          val (_, percentDifferent) = ImageUtils.compareImages(goldenFrame, snapshotFrame, differ)
+          if (percentDifferent > maxPercentDifference) return true
+        }
+      }
+    }
+    return false
   }
 
   /** Returns a SHA-1 hash of the pixels of [image]. */
@@ -146,10 +172,13 @@ public class HtmlReportWriter @JvmOverloads constructor(
     return hashingSink.hash.hex()
   }
 
-  /** Returns a SHA-1 hash of [lines]. */
-  private fun hash(lines: List<String>): String {
+  /** Returns a SHA-1 hash of [lines] and, for animations, [fps]. */
+  private fun hash(lines: List<String>, fps: Int): String {
     val hashingSink = HashingSink.sha1(blackholeSink())
     hashingSink.buffer().use { sink ->
+      if (fps != -1) {
+        sink.writeInt(fps)
+      }
       for (hash in lines) {
         sink.writeUtf8(hash)
         sink.writeUtf8("\n")
