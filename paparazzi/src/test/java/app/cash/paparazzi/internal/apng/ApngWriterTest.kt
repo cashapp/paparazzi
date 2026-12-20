@@ -30,6 +30,7 @@ import app.cash.paparazzi.internal.apng.PngTestUtils.BACKGROUND_COLOR
 import app.cash.paparazzi.internal.apng.PngTestUtils.DEFAULT_SIZE
 import app.cash.paparazzi.internal.apng.PngTestUtils.createImage
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import okio.Buffer
 import okio.BufferedSource
 import okio.FileSystem
@@ -39,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.awt.Point
+import java.awt.image.BufferedImage
 import java.util.zip.CRC32
 import java.util.zip.Inflater
 
@@ -214,6 +216,33 @@ class ApngWriterTest {
   }
 
   @Test
+  fun writesFramesThatDifferBySingleRowOrColumn() {
+    val white = 0xFFFFFFFF.toInt()
+    val red = 0xFFFF0000.toInt()
+    val blank = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB).apply {
+      for (y in 0 until height) for (x in 0 until width) setRGB(x, y, white)
+    }
+    val oneRow = blank.copyWith { for (x in 0 until width) setRGB(x, 2, red) }
+    val oneColumn = oneRow.copyWith { for (y in 0 until height) setRGB(1, y, red) }
+    val onePixel = oneColumn.copyWith { setRGB(3, 3, red) }
+    val frames = listOf(blank, oneRow, oneColumn, onePixel)
+
+    val testPath = tempFolderRule.newFile("writesFramesThatDifferBySingleRowOrColumn.png").path.toPath()
+    ApngWriter(testPath, 1).use { writer ->
+      frames.forEach(writer::writeImage)
+    }
+
+    ApngReader(FileSystem.SYSTEM.openReadOnly(testPath)).use { reader ->
+      frames.forEachIndexed { index, expected ->
+        assertWithMessage("frame $index")
+          .that(reader.readNextFrame()!!.pixels())
+          .isEqualTo(expected.pixels())
+      }
+      assertThat(reader.isFinished()).isTrue()
+    }
+  }
+
+  @Test
   fun rewritesFirstFrameWhenSmallerThanMaxFrame() {
     val testPath = tempFolderRule.newFile("rewritesFirstFrameWhenSmallerThanMaxFrame.png").path.toPath()
     ApngWriter(testPath, 1).use { writer ->
@@ -240,6 +269,14 @@ class ApngWriterTest {
       }
     }
   }
+
+  private fun BufferedImage.pixels(): IntArray = getRGB(0, 0, width, height, null, 0, width)
+
+  private fun BufferedImage.copyWith(edit: BufferedImage.() -> Unit): BufferedImage =
+    BufferedImage(width, height, type).also { copy ->
+      copy.setRGB(0, 0, width, height, pixels(), 0, width)
+      copy.edit()
+    }
 
   private fun BufferedSource.assertNextChunk(): Pair<Header, BufferedSource> {
     val crcEngine = CRC32()
