@@ -49,6 +49,18 @@ class AccessibilityRenderExtensionTest {
   }
 
   @Test
+  fun repeatedLabelsKeepTheSameAccessibilityColor() {
+    val view = LinearLayout(paparazzi.context).apply {
+      orientation = LinearLayout.VERTICAL
+      repeat(2) {
+        addView(TextView(context).apply { text = "Repeated label" })
+      }
+    }
+
+    paparazzi.snapshot(view)
+  }
+
+  @Test
   fun `blank accessibility labels are ignored`() {
     val view = View(paparazzi.context).apply {
       contentDescription = "   "
