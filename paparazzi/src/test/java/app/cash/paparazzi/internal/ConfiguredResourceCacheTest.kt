@@ -13,56 +13,55 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.nio.file.Paths
 
-class FrameworkResourceCacheTest {
+class ConfiguredResourceCacheTest {
   @Test
   fun reusesEquivalentConfigurationsWithoutMixingLocales() {
     val repository = repository()
-    val cache = FrameworkResourceCache()
+    val cache = ConfiguredResourceCache()
     val normal = DeviceConfig.NEXUS_5.folderConfiguration
     val original = cache.get(repository, normal)
-    val originalCancel = original.getValue(ResourceType.STRING)["cancel"]!!.value
+    val originalCancel = original[ResourceNamespace.ANDROID, ResourceType.STRING]!!["cancel"]!!.value
     assertThat(cache.get(repository, FolderConfiguration.copyOf(normal))).isSameInstanceAs(original)
     for (locale in listOf("en-rXA", "ar-rXB")) {
       val configuration = DeviceConfig.NEXUS_5.copy(locale = locale).folderConfiguration
       val expected = repository.getConfiguredResources(configuration)
         .pseudolocalizeIfNeeded(configuration.localeQualifier)
-        .row(ResourceNamespace.ANDROID)
       val actual = cache.get(repository, configuration)
-      assertThat(actual.getValue(ResourceType.STRING)["cancel"]!!.value)
-        .isEqualTo(expected.getValue(ResourceType.STRING)["cancel"]!!.value)
+      assertThat(actual[ResourceNamespace.ANDROID, ResourceType.STRING]!!["cancel"]!!.value)
+        .isEqualTo(expected[ResourceNamespace.ANDROID, ResourceType.STRING]!!["cancel"]!!.value)
       assertThat(actual).isNotSameInstanceAs(original)
     }
     assertThat(cache.get(repository, normal)).isSameInstanceAs(original)
-    assertThat(original.getValue(ResourceType.STRING)["cancel"]!!.value).isEqualTo(originalCancel)
+    assertThat(original[ResourceNamespace.ANDROID, ResourceType.STRING]!!["cancel"]!!.value).isEqualTo(originalCancel)
   }
 
   @Test
-  fun evictsTheLeastRecentlyUsedConfigurationAtExactlyEightEntries() {
+  fun evictsTheLeastRecentlyUsedConfigurationAtExactlySixteenEntries() {
     val repository = repository()
-    val cache = FrameworkResourceCache()
-    val configurations = (100..108).map {
+    val cache = ConfiguredResourceCache()
+    val configurations = (100..116).map {
       DeviceConfig.NEXUS_5.copy(screenWidth = it).folderConfiguration
     }
-    val entries = configurations.take(8).map { cache.get(repository, it) }
+    val entries = configurations.take(16).map { cache.get(repository, it) }
     for (index in entries.indices) {
       assertThat(cache.get(repository, configurations[index])).isSameInstanceAs(entries[index])
     }
 
-    // Refresh the oldest entry, so the second entry must be evicted by the ninth insertion.
+    // Refresh the oldest entry, so the second entry must be evicted by the seventeenth insertion.
     assertThat(cache.get(repository, configurations[0])).isSameInstanceAs(entries[0])
-    val ninth = cache.get(repository, configurations[8])
+    val newest = cache.get(repository, configurations.last())
     assertThat(cache.get(repository, configurations[0])).isSameInstanceAs(entries[0])
-    for (index in 2..7) {
+    for (index in 2 until entries.size) {
       assertThat(cache.get(repository, configurations[index])).isSameInstanceAs(entries[index])
     }
-    assertThat(cache.get(repository, configurations[8])).isSameInstanceAs(ninth)
+    assertThat(cache.get(repository, configurations.last())).isSameInstanceAs(newest)
     assertThat(cache.get(repository, configurations[1])).isNotSameInstanceAs(entries[1])
   }
 
   @Test
   fun invalidatesWhenTheRepositoryChanges() {
     val repository = repository()
-    val cache = FrameworkResourceCache()
+    val cache = ConfiguredResourceCache()
     val configuration = DeviceConfig.NEXUS_5.folderConfiguration
     val original = cache.get(repository, configuration)
     assertThat(cache.get(repository(), configuration)).isNotSameInstanceAs(original)
