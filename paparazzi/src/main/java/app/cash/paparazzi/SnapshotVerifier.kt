@@ -92,9 +92,10 @@ public class SnapshotVerifier @JvmOverloads constructor(
       override fun handleJsonArtifact(name: String, content: String) {
         val goldenFile = snapshot.jsonArtifactFile(rootDirectory, name)
         val expectedContent = if (goldenFile.exists()) goldenFile.readText() else null
-        val failureName = "$name-${goldenFile.name}"
-        val actualFile = File(failureDir, "actual-$failureName")
-        val diffFile = File(failureDir, "diff-$failureName.txt")
+        // The golden filename may already be at the filesystem's length limit.
+        val artifactDir = File(failureDir, "artifacts/$name")
+        val actualFile = File(artifactDir, "actual/${goldenFile.name}")
+        val diffFile = File(artifactDir, "diff/${goldenFile.nameWithoutExtension}.txt")
 
         if (expectedContent != null && jsonMatches(expectedContent, content)) {
           actualFile.delete()

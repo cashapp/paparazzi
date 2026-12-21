@@ -23,8 +23,9 @@ class SnapshotVerifierTest {
   private val snapshotFile = "app.cash.paparazzi_VerifyTest_verify_loading.json"
   private val artifactName = "accessibility-hierarchy"
   private val goldenFile get() = File(goldens, "artifacts/$artifactName/$snapshotFile")
-  private val actualFile get() = File(failures, "actual-$artifactName-$snapshotFile")
-  private val diffFile get() = File(failures, "diff-$artifactName-$snapshotFile.txt")
+  private val artifactDir get() = File(failures, "artifacts/$artifactName")
+  private val actualFile get() = File(artifactDir, "actual/$snapshotFile")
+  private val diffFile get() = File(artifactDir, "diff/${goldenFile.nameWithoutExtension}.txt")
 
   @Before
   fun setUp() {
@@ -80,7 +81,23 @@ class SnapshotVerifierTest {
 
     verify(expected)
 
-    assertThat(failures).isEmptyDirectory()
+    assertThat(actualFile).doesNotExist()
+    assertThat(diffFile).doesNotExist()
+  }
+
+  @Test
+  fun mismatchWritesBothDiagnosticsForAMaxLengthGoldenFilename() {
+    val method = "a".repeat(255 - "p_C_.json".length)
+    val longSnapshot = Snapshot(null, TestName("p", "C", method), Date(0))
+    val golden = longSnapshot.jsonArtifactFile(goldens, artifactName)
+    golden.parentFile.mkdirs()
+    golden.writeText("[]")
+
+    val error = assertThrows(AssertionError::class.java) { verify("[1]", longSnapshot) }
+
+    assertThat(error).hasMessageThat().contains("Artifact mismatch")
+    assertThat(File(artifactDir, "actual/p_C_$method.json")).hasContent("[1]")
+    assertThat(File(artifactDir, "diff/p_C_$method.txt").readText()).contains("Expected:\n[]")
   }
 
   @Test
@@ -98,7 +115,7 @@ class SnapshotVerifierTest {
     goldenFile.writeText(content)
   }
 
-  private fun verify(content: String) {
+  private fun verify(content: String, snapshot: Snapshot = this.snapshot) {
     SnapshotVerifier(0.0, goldens, PixelPerfect).use { verifier ->
       verifier.newFrameHandler(snapshot, frameCount = 1, fps = -1).use { handler ->
         (handler as ArtifactFrameHandler).handleJsonArtifact(artifactName, content)
