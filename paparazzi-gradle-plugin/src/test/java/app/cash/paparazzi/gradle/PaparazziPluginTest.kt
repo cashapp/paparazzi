@@ -407,6 +407,21 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun isolatedProjects() {
+    val fixtureRoot = File("src/test/projects/resource-multi-module")
+
+    // TestKit can reuse a cached configuration even when the plugin classpath changes.
+    fixtureRoot.resolve(".gradle/configuration-cache").deleteRecursively()
+
+    val result = gradleRunner
+      .withArguments(":app:verifyPaparazziDebug", "--isolated-projects", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":app:preparePaparazziDebugResources")).isNotNull()
+    assertThat(result.task(":app:testDebugUnitTest")).isNotNull()
+  }
+
+  @Test
   fun interceptViewEditMode() {
     val fixtureRoot = File("src/test/projects/edit-mode-intercept")
 
