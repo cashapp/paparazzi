@@ -40,7 +40,7 @@ class ProjectResourceCacheTest {
   fun keepsPseudolocalesSeparateFromOrdinaryLocales() {
     val repository = repository()
     val cache = ConfiguredResourceCache()
-    val normal = DeviceConfig.NEXUS_5.folderConfiguration
+    val normal = DeviceConfig.NEXUS_5.copy(locale = null).folderConfiguration
     val original = cache.get(repository, normal)
     val originalValue = original.stringValue("string_name")
 
