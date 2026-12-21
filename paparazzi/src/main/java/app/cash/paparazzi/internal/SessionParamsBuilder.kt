@@ -18,7 +18,6 @@ package app.cash.paparazzi.internal
 
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.internal.parsers.LayoutPullParser
-import app.cash.paparazzi.internal.resources.pseudolocalizeIfNeeded
 import com.android.SdkConstants
 import com.android.ide.common.rendering.api.AssetRepository
 import com.android.ide.common.rendering.api.ResourceNamespace
@@ -29,7 +28,6 @@ import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import com.android.ide.common.resources.ResourceRepository
 import com.android.ide.common.resources.ResourceResolver
 import com.android.ide.common.resources.ResourceValueMap
-import com.android.ide.common.resources.getConfiguredResources
 import com.android.layoutlib.bridge.Bridge
 import com.android.resources.LayoutDirection
 import com.android.resources.ResourceType
@@ -51,7 +49,9 @@ internal data class SessionParamsBuilder(
   private val projectKey: Any? = null,
   private val minSdk: Int = 0,
   private val decor: Boolean = true,
-  private val supportsRtl: Boolean = false
+  private val supportsRtl: Boolean = false,
+  private val frameworkResourceCache: ConfiguredResourceCache = ConfiguredResourceCache(),
+  private val projectResourceCache: ConfiguredResourceCache = ConfiguredResourceCache()
 ) {
   fun withTheme(themeName: String, isProjectTheme: Boolean): SessionParamsBuilder {
     return copy(themeName = themeName, isProjectTheme = isProjectTheme)
@@ -75,11 +75,8 @@ internal data class SessionParamsBuilder(
     val resourceResolver = ResourceResolver.create(
       mapOf<ResourceNamespace, Map<ResourceType, ResourceValueMap>>(
         ResourceNamespace.ANDROID to
-          frameworkResources.getConfiguredResources(folderConfiguration)
-            .pseudolocalizeIfNeeded(folderConfiguration.localeQualifier)
-            .row(ResourceNamespace.ANDROID),
-        *projectResources.getConfiguredResources(folderConfiguration)
-          .pseudolocalizeIfNeeded(folderConfiguration.localeQualifier)
+          frameworkResourceCache.get(frameworkResources, folderConfiguration).row(ResourceNamespace.ANDROID),
+        *projectResourceCache.get(projectResources, folderConfiguration)
           .rowMap()
           .map { (key, value) -> key to value }
           .toTypedArray()
