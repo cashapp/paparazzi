@@ -306,9 +306,15 @@ public class PaparazziPlugin @Inject constructor(
           .withPropertyName("paparazzi.test.resources")
           .withPathSensitivity(PathSensitivity.NONE)
 
-        test.inputs.dir(snapshotOutputDir.presentWhen(isVerifyRun))
+        // inputs.dir() requires the directory to exist even when marked optional. A missing
+        // snapshots directory is a valid empty input (no goldens recorded yet), so register it
+        // as a file collection, which Gradle treats as empty when the path is absent.
+        // SnapshotVerifier creates empty images/ and videos/ directories during verify; ignore
+        // those so a second verify can stay up-to-date.
+        test.inputs.files(snapshotOutputDir.presentWhen(isVerifyRun))
           .withPropertyName("paparazzi.snapshot.input.dir")
           .withPathSensitivity(PathSensitivity.RELATIVE)
+          .ignoreEmptyDirectories()
           .optional()
 
         test.outputs.dir(snapshotOutputDir.presentWhen(isRecordRun))

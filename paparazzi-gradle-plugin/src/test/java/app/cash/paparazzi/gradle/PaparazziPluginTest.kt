@@ -750,6 +750,109 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun verifyWithoutSnapshotsDirectory() {
+    val fixtureRoot = File("src/test/projects/verify-no-snapshots-dir")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots")
+    snapshotsDir.deleteRecursively()
+    fixtureRoot.resolve("build").registerForDeletionOnExit()
+    fixtureRoot.resolve("build-cache").registerForDeletionOnExit()
+    snapshotsDir.registerForDeletionOnExit()
+
+    assertThat(snapshotsDir.exists()).isFalse()
+
+    val firstRun = gradleRunner
+      .withArguments("verifyPaparazziDebug", "test", "--build-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(firstRun.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(SUCCESS)
+    }
+    assertThat(firstRun.output).doesNotContain("paparazzi.snapshot.input.dir")
+    assertThat(firstRun.output).doesNotContain("input_file_does_not_exist")
+    assertThat(snapshotsDir.exists()).isFalse()
+
+    val secondRun = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--build-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(secondRun.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(TaskOutcome.UP_TO_DATE)
+    }
+
+    snapshotsDir.mkdirs()
+
+    val afterEmptyDirectoryCreated = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--build-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(afterEmptyDirectoryCreated.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(TaskOutcome.UP_TO_DATE)
+    }
+
+    File(snapshotsDir, "images").mkdirs()
+    File(snapshotsDir, "images/placeholder.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+
+    val afterSnapshotAdded = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--build-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(afterSnapshotAdded.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(SUCCESS)
+    }
+  }
+
+  @Test
+  fun verifyWithoutSnapshotsDirectoryConfigurationCache() {
+    val fixtureRoot = File("src/test/projects/verify-no-snapshots-dir")
+    File(fixtureRoot, "src/test/snapshots").deleteRecursively()
+    fixtureRoot.resolve("build").registerForDeletionOnExit()
+
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "--configuration-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val secondRun = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--configuration-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(secondRun.output).contains("Reusing configuration cache.")
+  }
+
+  @Test
+  fun verifyWithoutSnapshotsDirectoryBuildCache() {
+    val fixtureRoot = File("src/test/projects/verify-no-snapshots-dir")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots")
+    snapshotsDir.deleteRecursively()
+    val buildDir = fixtureRoot.resolve("build").registerForDeletionOnExit()
+    fixtureRoot.resolve("build-cache").registerForDeletionOnExit()
+    snapshotsDir.registerForDeletionOnExit()
+
+    val firstRun = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--build-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(firstRun.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(SUCCESS)
+    }
+
+    buildDir.deleteRecursively()
+
+    val secondRun = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--build-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(secondRun.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(FROM_CACHE)
+    }
+  }
+
+  @Test
   fun verifyAllVariants() {
     val fixtureRoot = File("src/test/projects/verify-mode-success")
 
@@ -971,6 +1074,66 @@ class PaparazziPluginTest {
 
     val expectedDelta = File(fixtureRoot, "src/test/resources/expected_delta.png")
     assertThat(delta).isSimilarTo(expectedDelta).withDefaultThreshold()
+  }
+
+  @Test
+  fun verifyMissingGoldenWithoutSnapshotsDirectory() {
+    val fixtureRoot = File("src/test/projects/verify-missing-golden-no-dir")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    snapshotsDir.deleteRecursively()
+    fixtureRoot.resolve("build").registerForDeletionOnExit()
+
+    assertThat(snapshotsDir.exists()).isFalse()
+
+    val fileName = "app.cash.paparazzi.plugin.test_VerifyTest_verify.png"
+    val result = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace", "--info")
+      .runFixture(fixtureRoot) { buildAndFail() }
+
+    assertThat(result.output).doesNotContain("input_file_does_not_exist")
+    assertThat(result.task(":testDebugUnitTest")).isNotNull()
+    assertThat(result.task(":testDebugUnitTest")!!.outcome).isEqualTo(TaskOutcome.FAILED)
+
+    val failureDir = File(fixtureRoot, "build/paparazzi/failures/debug").registerForDeletionOnExit()
+
+    val golden = File(failureDir, fileName)
+    assertThat(golden.exists()).isTrue()
+
+    val delta = File(failureDir, "delta-$fileName")
+    assertThat(delta.exists()).isTrue()
+
+    val expectedDelta = File(fixtureRoot, "src/test/resources/expected_delta.png")
+    assertThat(delta).isSimilarTo(expectedDelta).withDefaultThreshold()
+  }
+
+  @Test
+  fun verifyRerunsWhenSnapshotsDirectoryCreated() {
+    val fixtureRoot = File("src/test/projects/verify-missing-golden-no-dir")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    snapshotsDir.deleteRecursively()
+    fixtureRoot.resolve("build").registerForDeletionOnExit()
+
+    gradleRunner
+      .withArguments("recordPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val firstVerify = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(firstVerify.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(SUCCESS)
+    }
+
+    val secondVerify = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    with(secondVerify.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(TaskOutcome.UP_TO_DATE)
+    }
   }
 
   @Test

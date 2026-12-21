@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+* [Gradle Plugin] Allow `verifyPaparazzi` when `src/test/snapshots` does not exist yet (#1980)
+
 ## [2.0.0-alpha06] - 2026-12-18
 
 This release moves to LayoutLib 17, which addresses the CVE in earlier layoutlib versions, and targets API 37.
