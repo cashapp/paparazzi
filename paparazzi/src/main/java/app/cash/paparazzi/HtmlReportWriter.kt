@@ -68,7 +68,7 @@ public class HtmlReportWriter @JvmOverloads constructor(
   private val rootDirectory: File = File(System.getProperty("paparazzi.report.dir")),
   private val maxPercentDifference: Double,
   private val differ: Differ = determineDiffer(),
-  snapshotRootDirectory: File = File(System.getProperty("paparazzi.snapshot.dir"))
+  private val snapshotRootDirectory: File = File(System.getProperty("paparazzi.snapshot.dir"))
 ) : SnapshotHandler {
   private val runsDirectory: File = File(rootDirectory, "runs")
   private val imagesDirectory: File = File(rootDirectory, "images")
@@ -94,7 +94,7 @@ public class HtmlReportWriter @JvmOverloads constructor(
   }
 
   override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int): FrameHandler {
-    return object : FrameHandler {
+    return object : FrameHandler, ArtifactFrameHandler {
       val snapshotDir = if (fps == -1) imagesDirectory else videosDirectory
       val goldenDir = if (fps == -1) goldenImagesDirectory else goldenVideosDirectory
       val hashes = mutableListOf<String>()
@@ -104,6 +104,13 @@ public class HtmlReportWriter @JvmOverloads constructor(
       override fun handle(image: BufferedImage) {
         writer.writeImage(image)
         hashes += hash(image)
+      }
+
+      override fun handleJsonArtifact(name: String, content: String) {
+        snapshot.jsonArtifactFile(rootDirectory, name).writeArtifactText(content)
+        if (isRecording) {
+          snapshot.jsonArtifactFile(snapshotRootDirectory, name).writeArtifactText(content)
+        }
       }
 
       override fun close() {

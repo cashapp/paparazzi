@@ -18,6 +18,7 @@ package app.cash.paparazzi
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.SnapshotHandler.FrameHandler
 import app.cash.paparazzi.internal.ImageUtils
+import app.cash.paparazzi.internal.PaparazziJson
 import app.cash.paparazzi.internal.apng.ApngVerifier
 import app.cash.paparazzi.internal.differs.DeltaE2000
 import app.cash.paparazzi.internal.differs.Flip
@@ -25,15 +26,17 @@ import app.cash.paparazzi.internal.differs.Mssim
 import app.cash.paparazzi.internal.differs.OffByTwo
 import app.cash.paparazzi.internal.differs.PixelPerfect
 import app.cash.paparazzi.internal.differs.Sift
+import com.squareup.moshi.JsonDataException
 import okio.Path.Companion.toOkioPath
 import java.awt.image.BufferedImage
 import java.awt.image.BufferedImage.TYPE_INT_ARGB
 import java.io.File
+import java.io.IOException
 import javax.imageio.ImageIO
 
 public class SnapshotVerifier @JvmOverloads constructor(
   private val maxPercentDifference: Double,
-  rootDirectory: File = File(System.getProperty("paparazzi.snapshot.dir")),
+  private val rootDirectory: File = File(System.getProperty("paparazzi.snapshot.dir")),
   private val differ: Differ = determineDiffer()
 ) : SnapshotHandler {
   private val imagesDirectory: File = File(rootDirectory, "images")
@@ -45,7 +48,7 @@ public class SnapshotVerifier @JvmOverloads constructor(
   }
 
   override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int): FrameHandler {
-    return object : FrameHandler {
+    return object : FrameHandler, ArtifactFrameHandler {
       val snapshotDir = if (fps == -1) imagesDirectory else videosDirectory
       val expected = File(snapshotDir, snapshot.toFileName(extension = "png"))
       val failurePath = File(failureDir, "delta-${expected.name}").toOkioPath()
@@ -86,6 +89,43 @@ public class SnapshotVerifier @JvmOverloads constructor(
         )
       }
 
+      override fun handleJsonArtifact(name: String, content: String) {
+        val goldenFile = snapshot.jsonArtifactFile(rootDirectory, name)
+        val expectedContent = if (goldenFile.exists()) goldenFile.readText() else null
+        val failureName = "$name-${goldenFile.name}"
+        val actualFile = File(failureDir, "actual-$failureName")
+        val diffFile = File(failureDir, "diff-$failureName.txt")
+
+        if (expectedContent != null && jsonMatches(expectedContent, content)) {
+          actualFile.delete()
+          diffFile.delete()
+          return
+        }
+
+        val failure = if (expectedContent == null) {
+          "Golden artifact not found for '$name'."
+        } else {
+          "Artifact mismatch for '$name'."
+        }
+        actualFile.writeArtifactText(content)
+        diffFile.writeArtifactText(
+          buildString {
+            appendLine(failure)
+            appendLine("Expected file: ${goldenFile.path}")
+            appendLine("Actual file: ${actualFile.path}")
+            if (expectedContent != null) {
+              appendLine()
+              appendLine("Expected:")
+              appendLine(expectedContent)
+            }
+            appendLine()
+            appendLine("Actual:")
+            appendLine(content)
+          }
+        )
+        throw AssertionError("$failure Expected ${goldenFile.path}. See ${actualFile.path} and ${diffFile.path}.")
+      }
+
       override fun close() {
         try {
           pngVerifier?.assertFinished()
@@ -99,6 +139,17 @@ public class SnapshotVerifier @JvmOverloads constructor(
   override fun close(): Unit = Unit
 
   private companion object {
+    fun jsonMatches(expected: String, actual: String): Boolean {
+      val adapter = PaparazziJson.moshi.adapter(Any::class.java)
+      return try {
+        adapter.fromJson(expected) == adapter.fromJson(actual)
+      } catch (_: IOException) {
+        false
+      } catch (_: JsonDataException) {
+        false
+      }
+    }
+
     /** Directory where to write the thumbnails and deltas. */
     private val failureDir: File
       get() {
