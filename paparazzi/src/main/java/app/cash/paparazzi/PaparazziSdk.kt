@@ -18,12 +18,10 @@ package app.cash.paparazzi
 import android.animation.AnimationHandler
 import android.content.Context
 import android.content.res.Resources
-import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Handler_Delegate
 import android.os.Looper_Accessor
 import android.util.AttributeSet
-import android.util.DisplayMetrics
 import android.view.BridgeInflater
 import android.view.Choreographer
 import android.view.Choreographer_Delegate
@@ -182,7 +180,6 @@ public class PaparazziSdk @JvmOverloads constructor(
     sessionParams = sessionParamsBuilder.build()
     renderSession = createRenderSession(sessionParams)
     renderSession.init(sessionParams.timeout)
-    Bitmap.setDefaultDensity(DisplayMetrics.DENSITY_DEVICE_STABLE)
 
     // requires LayoutInflater to be created, which is a side-effect of RenderSessionImpl.init()
     if (appCompatEnabled) {
@@ -268,7 +265,6 @@ public class PaparazziSdk @JvmOverloads constructor(
     sessionParams = sessionParamsBuilder.build()
     renderSession = createRenderSession(sessionParams)
     renderSession.init(sessionParams.timeout)
-    Bitmap.setDefaultDensity(DisplayMetrics.DENSITY_DEVICE_STABLE)
     bridgeRenderSession = createBridgeSession(renderSession, renderSession.inflate())
     // inflate() runs a real ViewRootImpl traversal, which instantiates the AnimationHandler
     // before any test code runs. Keep the "no handler outside a snapshot" invariant.
