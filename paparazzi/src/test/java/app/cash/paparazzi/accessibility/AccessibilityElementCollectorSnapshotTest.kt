@@ -29,6 +29,21 @@ class AccessibilityElementCollectorSnapshotTest {
   )
 
   @Test
+  fun `an unlabeled click is retained without adding text to the legend`() {
+    val view = TextView(paparazzi.context).apply {
+      text = "Pay"
+      setOnClickListener {}
+    }
+
+    paparazzi.snapshot(view)
+
+    val element = collectedElements.single { it.semantics.labels == listOf("Pay") }
+    assertThat(element.semantics.className).isEqualTo("android.widget.TextView")
+    assertThat(element.semantics.onClick).isEqualTo(AccessibilitySemantics.Action(label = null))
+    assertThat(element.legendText).isEqualTo("Pay")
+  }
+
+  @Test
   fun `collect orders view traversal elements during snapshot processing`() {
     val view = LinearLayout(paparazzi.context).apply {
       orientation = LinearLayout.VERTICAL
@@ -58,10 +73,10 @@ class AccessibilityElementCollectorSnapshotTest {
     paparazzi.snapshot(view)
 
     val orderedElements = collectedElements
-      .filter { it.mainAccessibilityText in setOf("First", "Second", "Third") }
+      .filter { it.semantics.labels?.singleOrNull() in setOf("First", "Second", "Third") }
 
     assertThat(orderedElements).hasSize(3)
-    assertThat(orderedElements.map { it.mainAccessibilityText })
+    assertThat(orderedElements.flatMap { it.semantics.labels.orEmpty() })
       .containsExactly("First", "Second", "Third")
       .inOrder()
   }
@@ -97,8 +112,7 @@ class AccessibilityElementCollectorSnapshotTest {
       logger.removeHandler(handler)
     }
 
-    assertThat(collectedElements.single { it.mainAccessibilityText == "Item" }.isInList)
-      .isEqualTo("<in-list>")
+    assertThat(collectedElements.single { it.semantics.labels == listOf("Item") }.semantics.inList).isTrue()
     assertThat(frameworkLogs.filter { "its own child" in it }).isEmpty()
   }
 }
