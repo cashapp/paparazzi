@@ -19,9 +19,11 @@ import java.util.logging.Logger
 
 class AccessibilityElementCollectorSnapshotTest {
   private var collectedElements: List<AccessibilityElement> = emptyList()
-  private val collectingRenderExtension = CollectingAccessibilityRenderExtension { elements ->
-    collectedElements = elements
-  }
+  private var additionalRoots: List<View> = emptyList()
+  private val collectingRenderExtension = CollectingAccessibilityRenderExtension(
+    additionalRoots = { additionalRoots },
+    onElementsCollected = { elements -> collectedElements = elements }
+  )
 
   @get:Rule
   val paparazzi = Paparazzi(
@@ -58,12 +60,26 @@ class AccessibilityElementCollectorSnapshotTest {
     paparazzi.snapshot(view)
 
     val orderedElements = collectedElements
-      .filter { it.mainAccessibilityText in setOf("First", "Second", "Third") }
+      .filter { it.semantics.labels?.singleOrNull() in setOf("First", "Second", "Third") }
 
     assertThat(orderedElements).hasSize(3)
-    assertThat(orderedElements.map { it.mainAccessibilityText })
+    assertThat(orderedElements.flatMap { it.semantics.labels.orEmpty() })
       .containsExactly("First", "Second", "Third")
       .inOrder()
+
+    val firstElement = orderedElements[0]
+    val secondElement = orderedElements[1]
+    val thirdElement = orderedElements[2]
+
+    assertThat(orderedElements.map { it.traversalId })
+      .containsExactlyElementsIn(orderedElements.map { it.id })
+      .inOrder()
+    assertThat(firstElement.beforeElementId).isNull()
+    assertThat(firstElement.afterElementId).isEqualTo(secondElement.traversalId)
+    assertThat(secondElement.beforeElementId).isEqualTo(firstElement.traversalId)
+    assertThat(secondElement.afterElementId).isEqualTo(thirdElement.traversalId)
+    assertThat(thirdElement.beforeElementId).isEqualTo(secondElement.traversalId)
+    assertThat(thirdElement.afterElementId).isNull()
   }
 
   @Test
@@ -97,13 +113,29 @@ class AccessibilityElementCollectorSnapshotTest {
       logger.removeHandler(handler)
     }
 
-    assertThat(collectedElements.single { it.mainAccessibilityText == "Item" }.isInList)
-      .isEqualTo("<in-list>")
+    assertThat(collectedElements.single { it.semantics.labels == listOf("Item") }.semantics.inList).isTrue()
     assertThat(frameworkLogs.filter { "its own child" in it }).isEmpty()
+  }
+
+  @Test
+  fun `collect traverses render roots once in provided order`() {
+    additionalRoots = listOf(
+      FrameLayout(paparazzi.context).apply {
+        addView(TextView(context).apply { text = "Window root" })
+      }
+    )
+    val content = TextView(paparazzi.context).apply { text = "Content root" }
+
+    paparazzi.snapshot(content)
+
+    assertThat(collectedElements.flatMap { it.semantics.labels.orEmpty() })
+      .containsExactly("Window root", "Content root")
+      .inOrder()
   }
 }
 
 private class CollectingAccessibilityRenderExtension(
+  private val additionalRoots: () -> List<View>,
   private val onElementsCollected: (List<AccessibilityElement>) -> Unit
 ) : RenderExtension {
   private val collector = AccessibilityElementCollector()
@@ -120,10 +152,7 @@ private class CollectingAccessibilityRenderExtension(
         override fun onPreDraw(): Boolean {
           viewTreeObserver.removeOnPreDrawListener(this)
           onElementsCollected(
-            collector.collect(
-              rootView = this@apply,
-              windowManagerRootView = null
-            ).toList()
+            collector.collect(additionalRoots() + this@apply)
           )
           return true
         }

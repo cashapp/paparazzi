@@ -30,22 +30,48 @@ import androidx.core.view.isVisible
  * Collects accessibility metadata from a rendered Paparazzi view hierarchy.
  *
  * This collector traverses both classic Android views and Compose semantics nodes, applies
- * Paparazzi's accessibility ordering rules, and returns the resulting [AccessibilityElement] set
- * used by accessibility-specific tooling (for example, overlay rendering and future manifest
- * generation).
+ * Paparazzi's accessibility ordering rules, and preserves duplicate entries in the ordered
+ * list used for overlay rendering and accessibility artifacts.
  */
 internal class AccessibilityElementCollector {
   /**
    * Collects accessibility elements from the provided render roots.
-   *
-   * [windowManagerRootView] is optional and is used for UI that renders in separate windows
-   * (dialogs, popups, etc.). [rootView] is always traversed.
    */
-  fun collect(rootView: View, windowManagerRootView: View?): Set<AccessibilityElement> =
-    buildSet {
-      windowManagerRootView?.processAccessibleChildren { add(it) }
-      rootView.processAccessibleChildren { add(it) }
+  fun collect(windowRoots: List<View>): List<AccessibilityElement> {
+    val orderedElements = buildList {
+      windowRoots.forEach { rootView ->
+        rootView.processAccessibleChildren(::add)
+      }
     }
+
+    return withTraversalNeighbors(orderedElements)
+  }
+
+  internal fun withTraversalNeighbors(elements: Collection<AccessibilityElement>): List<AccessibilityElement> {
+    val idCounts = elements.groupingBy { it.id }.eachCount()
+    val nextSuffixById = mutableMapOf<String, Int>()
+    val traversalIds = elements.map { element ->
+      if (idCounts[element.id] == 1) {
+        element.id
+      } else {
+        var suffix = nextSuffixById.getOrDefault(element.id, 1)
+        var uniqueId: String
+        do {
+          uniqueId = "${element.id}#${suffix++}"
+        } while (uniqueId in idCounts)
+        nextSuffixById[element.id] = suffix
+        uniqueId
+      }
+    }
+
+    return elements.mapIndexed { index, element ->
+      element.copy(
+        traversalId = traversalIds[index],
+        beforeElementId = traversalIds.getOrNull(index - 1),
+        afterElementId = traversalIds.getOrNull(index + 1)
+      )
+    }
+  }
 
   private fun View.processAccessibleChildren(processElement: (AccessibilityElement) -> Unit) {
     if (importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) return
@@ -56,7 +82,11 @@ internal class AccessibilityElementCollector {
       AccessibilityElement.fromView(this, bounds)?.let(processElement)
     }
 
-    val composeViewRoot = (this as? AbstractComposeView)?.getChildAt(0) as? ViewRootForTest
+    val composeViewRoot = if (hasComposeUi) {
+      (this as? AbstractComposeView)?.getChildAt(0) as? ViewRootForTest
+    } else {
+      null
+    }
     // Another window can trigger collection before this Compose root is attached. Its merged
     // semantics root is not ready yet; leave it for a subsequent collection after attachment.
     if (composeViewRoot != null && isVisible && composeViewRoot.view.isAttachedToWindow) {
@@ -255,6 +285,22 @@ internal class AccessibilityElementCollector {
   }
 
   private companion object {
+    // Compose is compileOnly; Views-only consumers must never resolve its traversal types.
+    // Defer the lookup until collection: loading AbstractComposeView also loads View, which must
+    // happen after Paparazzi installs its interceptors when a coverage agent is present.
+    val hasComposeUi: Boolean by lazy {
+      try {
+        Class.forName(
+          "androidx.compose.ui.platform.AbstractComposeView",
+          false,
+          AccessibilityElementCollector::class.java.classLoader
+        )
+        true
+      } catch (_: ClassNotFoundException) {
+        false
+      }
+    }
+
     data class SemanticsNodeTraversalEntry(
       val traversalIndex: Float = 0f,
       val nodes: List<SemanticsNode>, // May be 1 node or a whole traversal group

@@ -18,6 +18,7 @@ package app.cash.paparazzi.accessibility
 import android.graphics.Rect
 import android.os.ext.util.SdkLevel
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK
 import android.widget.Checkable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -33,26 +34,20 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.LinkAnnotation
+import app.cash.paparazzi.accessibility.AccessibilitySemantics.Action
+import app.cash.paparazzi.accessibility.AccessibilitySemantics.Link
+import app.cash.paparazzi.accessibility.AccessibilitySemantics.LiveRegion
+import app.cash.paparazzi.accessibility.AccessibilitySemantics.Progress
+import app.cash.paparazzi.accessibility.AccessibilitySemantics.ToggleState
 
 internal data class AccessibilityElement(
   val id: String,
   val displayBounds: Rect,
-  val stateDescription: String? = null,
-  val selected: String? = null,
-  val toggleableState: String? = null,
-  val progress: String? = null,
-  val setProgress: String? = null,
-  val mainAccessibilityText: String? = null,
-  val role: String? = null,
-  val editable: String? = null,
-  val disabled: String? = null,
-  val onClickLabel: String? = null,
-  val heading: String? = null,
-  val errorLabel: String? = null,
-  val liveRegionMode: String? = null,
-  val annotatedStringActions: String? = null,
-  val customActions: String? = null,
-  val isInList: String? = null,
+  // Assigned during collection so neighbor references can distinguish elements with the same id.
+  val traversalId: String? = null,
+  val beforeElementId: String? = null,
+  val afterElementId: String? = null,
+  val semantics: AccessibilitySemantics = AccessibilitySemantics(),
   // Keep the unmerged sources so the legend retains its descendant-first ordering.
   val unmergedElements: List<AccessibilityElement> = emptyList()
 ) {
@@ -62,27 +57,49 @@ internal data class AccessibilityElement(
         return unmergedElements.joinToString(", ") { it.legendText }
       }
 
-      val textList = listOfNotNull(
-        stateDescription,
-        selected,
-        toggleableState,
-        progress,
-        setProgress,
-        mainAccessibilityText,
-        role,
-        editable,
-        disabled,
-        onClickLabel,
-        heading,
-        errorLabel,
-        liveRegionMode,
-        annotatedStringActions,
-        customActions
-      )
-      return if (textList.isNotEmpty()) {
-        (textList + isInList).filterNotNull().joinToString(", ").replaceLineBreaks()
-      } else {
-        ""
+      return with(semantics) {
+        val textList = listOfNotNull(
+          stateDescription,
+          selected?.let { if (it) SELECTED_LABEL else UNSELECTED_LABEL },
+          toggleableState?.let {
+            val state = when (it) {
+              ToggleState.CHECKED -> CHECKED_LABEL
+              ToggleState.UNCHECKED -> UNCHECKED_LABEL
+              ToggleState.INDETERMINATE -> INDETERMINATE_LABEL
+            }
+            "$TOGGLEABLE_LABEL: $state"
+          },
+          progress?.let {
+            if (it.indeterminate) {
+              "$PROGRESS_LABEL: $INDETERMINATE_LABEL"
+            } else {
+              val progressPercent = (checkNotNull(it.current) / checkNotNull(it.max) * 100).toInt()
+              "$PROGRESS_LABEL: $progressPercent%"
+            }
+          },
+          setProgress?.let { action -> action.label?.let { "$SET_PROGRESS_LABEL: $it" } ?: ADJUSTABLE_LABEL },
+          labels?.joinToString(", "),
+          role,
+          EDITABLE_LABEL.takeIf { editable == true },
+          DISABLED_LABEL.takeIf { disabled == true },
+          onClick?.label?.let { "$ON_CLICK_LABEL: $it" },
+          HEADING_LABEL.takeIf { heading == true },
+          error,
+          liveRegionMode?.let {
+            val mode = when (it) {
+              LiveRegion.ASSERTIVE -> LIVE_REGION_ASSERTIVE_LABEL
+              LiveRegion.POLITE -> LIVE_REGION_POLITE_LABEL
+            }
+            "$LIVE_REGION_LABEL: $mode"
+          },
+          links?.joinToString(", ") {
+            val prefix = if (it.type == Link.Type.URL) URL_ACTION_LABEL else CLICK_ACTION_LABEL
+            "$prefix: ${it.label}"
+          },
+          customActions?.joinToString(", ") { "$CUSTOM_ACTION_LABEL: $it" }
+        )
+        if (textList.isEmpty()) return ""
+        (textList + IN_LIST_LABEL.takeIf { inList == true }).filterNotNull().joinToString(", ").replaceLineBreaks()
       }
     }
 
@@ -106,26 +123,27 @@ internal data class AccessibilityElement(
       }
 
       if (unmergedNode != null) {
-        val elementsByNodeId = mutableMapOf<Int, AccessibilityElement>()
-        val filteredNodes = unmergedNode.findAllUnmergedNodes(parentFirst = true).filter {
-          val element = it.toSemanticsElement(displayBounds) ?: return@filter false
-          elementsByNodeId[it.id] = element
-          true
+        val legendElementsByNodeId = mutableMapOf<Int, AccessibilityElement>()
+        var mergedConfig = SemanticsConfiguration()
+        for (source in unmergedNode.findAllUnmergedNodes(parentFirst = true)) {
+          val element = source.toSemanticsElement(displayBounds) ?: continue
+          if (element.legendText.isNotBlank()) {
+            legendElementsByNodeId[source.id] = element
+            // Copy the parent's properties directly. Descendant properties can have different
+            // merge policies (for example, a child's role is not inherited).
+            if (source.id == unmergedNode.id) {
+              mergedConfig = source.config.copy()
+            } else {
+              source.config.forEach { (key, value) -> mergedConfig.mergeProperty(key, value) }
+            }
+          } else if (element.semantics.onClick != null) {
+            // An unlabeled click contributes semantics even when its source has no legend entry.
+            mergedConfig.mergeProperty(SemanticsActions.OnClick, source.config[SemanticsActions.OnClick])
+          }
         }
-        if (filteredNodes.isEmpty()) return null
+        if (legendElementsByNodeId.isEmpty()) return null
 
-        // Apply Compose's merge policies only to the sources retained by the legend.
-        // The parent's own properties are copied directly; descendant properties may
-        // have different merge policies (for example, a child's role is not inherited).
-        val mergedConfig = if (unmergedNode.id in elementsByNodeId) {
-          unmergedNode.config.copy()
-        } else {
-          SemanticsConfiguration()
-        }
-        filteredNodes.filter { it.id != unmergedNode.id }.forEach { descendant ->
-          descendant.config.forEach { (key, value) -> mergedConfig.mergeProperty(key, value) }
-        }
-        val unmergedElements = unmergedNode.findAllUnmergedNodes().mapNotNull { elementsByNodeId[it.id] }
+        val unmergedElements = unmergedNode.findAllUnmergedNodes().mapNotNull { legendElementsByNodeId[it.id] }
         val element = (node.toSemanticsElement(displayBounds, mergedConfig) ?: AccessibilityElement("", displayBounds))
           .copy(unmergedElements = unmergedElements)
         return element.copy(
@@ -134,7 +152,7 @@ internal data class AccessibilityElement(
         )
       }
 
-      val element = node.toSemanticsElement(displayBounds) ?: return null
+      val element = node.toSemanticsElement(displayBounds)?.takeIf { it.legendText.isNotBlank() } ?: return null
       return element.copy(
         // SemanticsNode.id is backed by AtomicInteger and is not guaranteed consistent across runs.
         id = element.legendText
@@ -146,61 +164,38 @@ internal data class AccessibilityElement(
       onInitializeAccessibilityNodeInfo(nodeInfo)
 
       val parentView = parent as? View
-      val isInList = if (parentView != null && parentView.isImportantForAccessibility) {
+      val inList = if (parentView != null && parentView.isImportantForAccessibility) {
         // The parent's node has to be sourced from the parent: an attached ViewGroup adds each of
         // its children to the node it initializes, and Android rejects - and logs - adding the
         // node's own source as its child.
-        parentView.createAccessibilityNodeInfo().collectionInfo?.let { IN_LIST_LABEL }
+        parentView.createAccessibilityNodeInfo().collectionInfo?.let { true }
       } else {
         null
       }
-
-      val stateDescription = if (SdkLevel.isAtLeastR()) stateDescription?.toString() else null
-      val selected = if (isSelected) SELECTED_LABEL else null
-      val toggleableState = if (this is Checkable) {
-        buildString {
-          append("$TOGGLEABLE_LABEL: ")
-          append(if (isChecked) CHECKED_LABEL else UNCHECKED_LABEL)
-        }
-      } else {
-        null
-      }
-      val mainAccessibilityText = iterableTextForAccessibility?.toString() ?: contentDescription?.toString()
-      val editable = if (nodeInfo.isEditable) EDITABLE_LABEL else null
-      val disabled = if (!isEnabled) DISABLED_LABEL else null
-      val heading = if (SdkLevel.isAtLeastR() && isAccessibilityHeading) HEADING_LABEL else null
-      val liveRegionMode = when (accessibilityLiveRegion) {
-        View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE -> "$LIVE_REGION_LABEL: $LIVE_REGION_ASSERTIVE_LABEL"
-        View.ACCESSIBILITY_LIVE_REGION_POLITE -> "$LIVE_REGION_LABEL: $LIVE_REGION_POLITE_LABEL"
-        else -> null
-      }
-      val customActions = computeCustomActions()
-      val hasNonListLabelText = listOfNotNull(
-        stateDescription,
-        selected,
-        toggleableState,
-        mainAccessibilityText,
-        editable,
-        disabled,
-        heading,
-        liveRegionMode,
-        customActions
-      ).isNotEmpty()
-      val effectiveIsInList = if (hasNonListLabelText) isInList else null
 
       val element = AccessibilityElement(
         id = "",
         displayBounds = displayBounds,
-        stateDescription = stateDescription,
-        selected = selected,
-        toggleableState = toggleableState,
-        mainAccessibilityText = mainAccessibilityText,
-        editable = editable,
-        disabled = disabled,
-        heading = heading,
-        liveRegionMode = liveRegionMode,
-        customActions = customActions,
-        isInList = effectiveIsInList
+        semantics = AccessibilitySemantics(
+          labels = (iterableTextForAccessibility ?: contentDescription)?.let { listOf(it.toString()) },
+          className = nodeInfo.className?.toString(),
+          stateDescription = if (SdkLevel.isAtLeastR()) stateDescription?.toString() else null,
+          selected = true.takeIf { isSelected },
+          toggleableState = (this as? Checkable)?.let {
+            if (it.isChecked) ToggleState.CHECKED else ToggleState.UNCHECKED
+          },
+          editable = true.takeIf { nodeInfo.isEditable },
+          disabled = true.takeIf { !isEnabled },
+          heading = true.takeIf { SdkLevel.isAtLeastR() && isAccessibilityHeading },
+          liveRegionMode = when (accessibilityLiveRegion) {
+            View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE -> LiveRegion.ASSERTIVE
+            View.ACCESSIBILITY_LIVE_REGION_POLITE -> LiveRegion.POLITE
+            else -> null
+          },
+          inList = inList,
+          onClick = nodeInfo.actionList.firstOrNull { it.id == ACTION_CLICK.id }?.let { Action(label = null) },
+          customActions = computeCustomActions()
+        )
       )
 
       return element.takeIf { it.legendText.isNotBlank() }
@@ -223,107 +218,71 @@ internal data class AccessibilityElement(
       }
 
       val stateDescription = config.getOrNull(SemanticsProperties.StateDescription)
-      val isTab = config.getOrNull(SemanticsProperties.Role) == Role.Tab
-      val selected = if (stateDescription != null && !isTab) {
+      val role = config.getOrNull(SemanticsProperties.Role)
+      val selected = if (stateDescription != null && role != Role.Tab) {
         // Compose reports selection as a state description, which a set one replaces. Tabs report
         // it as AccessibilityNodeInfo.isSelected instead, so TalkBack reads both.
         null
       } else {
         config.getOrNull(SemanticsProperties.Selected)
-          ?.let { if (it) SELECTED_LABEL else UNSELECTED_LABEL }
       }
-      val mainAccessibilityText =
-        config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(", ")
-          ?: config.getOrNull(SemanticsProperties.Text)?.joinToString(", ")
-          ?: config.getOrNull(SemanticsProperties.EditableText)?.text
-      val role = config.getOrNull(SemanticsProperties.Role)?.toString()
-      val editable = if (config.getOrNull(SemanticsProperties.IsEditable) == true) EDITABLE_LABEL else null
-      val disabled = if (config.getOrNull(SemanticsProperties.Disabled) != null) DISABLED_LABEL else null
-      val onClickLabel = if (disabled != null) {
-        null
-      } else {
-        config.getOrNull(SemanticsActions.OnClick)?.label?.let { "$ON_CLICK_LABEL: $it" }
-      }
-      val heading = if (config.getOrNull(SemanticsProperties.Heading) != null) HEADING_LABEL else null
-      val toggleableState = config.getOrNull(SemanticsProperties.ToggleableState)?.let {
-        buildString {
-          append("$TOGGLEABLE_LABEL: ")
-          append(
-            when (it) {
-              ToggleableState.On -> CHECKED_LABEL
-              ToggleableState.Off -> UNCHECKED_LABEL
-              ToggleableState.Indeterminate -> INDETERMINATE_LABEL
-            }
+      val text = config.getOrNull(SemanticsProperties.Text)
+      val labels = config.getOrNull(SemanticsProperties.ContentDescription)
+        ?: text?.map { it.text }
+        ?: config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }
+      val disabled = true.takeIf { config.getOrNull(SemanticsProperties.Disabled) != null }
+      val onClick = if (disabled != true) config.getOrNull(SemanticsActions.OnClick)?.let { Action(it.label) } else null
+      val progress = config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.let {
+        if (it == ProgressBarRangeInfo.Indeterminate) {
+          Progress(indeterminate = true)
+        } else {
+          Progress(
+            indeterminate = false,
+            current = it.current,
+            min = it.range.start,
+            max = it.range.endInclusive,
+            steps = it.steps
           )
         }
       }
-      val errorLabel = config.getOrNull(SemanticsProperties.Error)
-      val progressBarRangeInfo = config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
-      val progress = when (progressBarRangeInfo) {
-        ProgressBarRangeInfo.Indeterminate -> "$PROGRESS_LABEL: $INDETERMINATE_LABEL"
-        else -> {
-          progressBarRangeInfo?.let {
-            val progressPercent = (it.current / it.range.endInclusive * 100).toInt()
-            "$PROGRESS_LABEL: $progressPercent%"
-          }
+      val links = text?.flatMap { annotatedString ->
+        annotatedString.getLinkAnnotations(start = 0, end = annotatedString.text.length).map {
+          val type = if (it.item is LinkAnnotation.Url) Link.Type.URL else Link.Type.CLICK
+          Link(type, annotatedString.text.substring(it.start, it.end))
         }
-      }
-      val setProgress = config.getOrNull(SemanticsActions.SetProgress)?.let {
-        if (it.label != null) {
-          "$SET_PROGRESS_LABEL: ${it.label}"
-        } else {
-          ADJUSTABLE_LABEL
-        }
-      }
-      val liveRegionMode = when (config.getOrNull(SemanticsProperties.LiveRegion)) {
-        Assertive -> "$LIVE_REGION_LABEL: $LIVE_REGION_ASSERTIVE_LABEL"
-        Polite -> "$LIVE_REGION_LABEL: $LIVE_REGION_POLITE_LABEL"
-        else -> null
-      }
-      val annotatedStringActions = config.getOrNull(SemanticsProperties.Text)?.flatMap { annotatedString ->
-        val annotations = annotatedString.getLinkAnnotations(start = 0, end = annotatedString.text.length)
+      }?.takeIf { it.isNotEmpty() }
 
-        if (annotations.isNotEmpty()) {
-          annotations.map {
-            val prefix = if (it.item is LinkAnnotation.Url) {
-              URL_ACTION_LABEL
-            } else {
-              CLICK_ACTION_LABEL
-            }
-
-            "$prefix: ${annotatedString.substring(it.start until it.end)}"
-          }
-        } else {
-          emptyList()
-        }
-      }?.takeIf { it.isNotEmpty() }?.joinToString(", ")
-      val customActions = config.getOrNull(SemanticsActions.CustomActions)?.joinToString(", ") { action ->
-        "$CUSTOM_ACTION_LABEL: ${action.label}"
-      }
-      val isInList = parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)?.let { IN_LIST_LABEL }
-
-      val element = AccessibilityElement(
+      return AccessibilityElement(
         id = "",
         displayBounds = displayBounds,
-        stateDescription = stateDescription,
-        selected = selected,
-        toggleableState = toggleableState,
-        progress = progress,
-        setProgress = setProgress,
-        mainAccessibilityText = mainAccessibilityText,
-        role = role,
-        editable = editable,
-        disabled = disabled,
-        onClickLabel = onClickLabel,
-        heading = heading,
-        errorLabel = errorLabel,
-        liveRegionMode = liveRegionMode,
-        annotatedStringActions = annotatedStringActions,
-        customActions = customActions,
-        isInList = isInList
+        semantics = AccessibilitySemantics(
+          labels = labels,
+          role = role?.toString(),
+          stateDescription = stateDescription,
+          selected = selected,
+          toggleableState = when (config.getOrNull(SemanticsProperties.ToggleableState)) {
+            ToggleableState.On -> ToggleState.CHECKED
+            ToggleableState.Off -> ToggleState.UNCHECKED
+            ToggleableState.Indeterminate -> ToggleState.INDETERMINATE
+            null -> null
+          },
+          progress = progress,
+          editable = true.takeIf { config.getOrNull(SemanticsProperties.IsEditable) == true },
+          disabled = disabled,
+          heading = true.takeIf { config.getOrNull(SemanticsProperties.Heading) != null },
+          error = config.getOrNull(SemanticsProperties.Error),
+          liveRegionMode = when (config.getOrNull(SemanticsProperties.LiveRegion)) {
+            Assertive -> LiveRegion.ASSERTIVE
+            Polite -> LiveRegion.POLITE
+            else -> null
+          },
+          inList = parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)?.let { true },
+          onClick = onClick,
+          setProgress = config.getOrNull(SemanticsActions.SetProgress)?.let { Action(it.label) },
+          links = links,
+          customActions = config.getOrNull(SemanticsActions.CustomActions)?.map { it.label }
+        )
       )
-
-      return element.takeIf { it.legendText.isNotBlank() }
     }
 
     private fun SemanticsConfiguration.mergeProperty(key: SemanticsPropertyKey<*>, value: Any?) {
@@ -351,16 +310,14 @@ internal data class AccessibilityElement(
       }
     }
 
-    private fun View.computeCustomActions(): String? {
+    private fun View.computeCustomActions(): List<String>? {
       if (!SdkLevel.isAtLeastR()) return null
       val nodeInfo = createAccessibilityNodeInfo()
       accessibilityDelegate?.onInitializeAccessibilityNodeInfo(this, nodeInfo)
       return nodeInfo.actionList
-        .filter { it.id > 0 && it.label != null }
+        .filter { it.id > 0 }
+        .mapNotNull { it.label?.toString() }
         .takeIf { it.isNotEmpty() }
-        ?.joinToString(", ") {
-          "$CUSTOM_ACTION_LABEL: ${it.label}"
-        }
     }
 
     private const val ON_CLICK_LABEL = "<on-click>"

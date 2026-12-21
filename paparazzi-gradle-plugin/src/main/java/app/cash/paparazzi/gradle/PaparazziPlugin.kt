@@ -151,6 +151,7 @@ public class PaparazziPlugin @Inject constructor(
           val files = project.fileTree(snapshotOutputDir) { tree ->
             tree.include("**/*.png")
             tree.include("**/*.mov")
+            tree.include("artifacts/accessibility-hierarchy/*.json")
           }
           it.delete(files)
         }

@@ -343,6 +343,72 @@ paparazzi.snapshot {
 }
 ```
 
+Accessibility JSON artifacts
+-------
+
+Set `app.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true` in `gradle.properties`
+to record and verify accessibility metadata alongside still image snapshots. Run
+`recordPaparazziDebug` to write one JSON file per snapshot under
+`src/test/snapshots/artifacts/accessibility-hierarchy/`. Commit these files alongside the
+images. Run `verifyPaparazziDebug` to compare the parsed JSON, ignoring formatting and
+object key order.
+
+Each artifact contains one frame. GIFs, including single-frame GIFs, and snapshots using
+`AccessibilityRenderExtension` skip JSON generation.
+
+```json
+{
+  "schemaVersion": 1,
+  "frames": [
+    {
+      "renderWidth": 1080,
+      "renderHeight": 1920,
+      "imageWidth": 562,
+      "imageHeight": 1000,
+      "elements": [
+        {
+          "bounds": { "left": 12, "top": 24, "right": 132, "bottom": 72 },
+          "semantics": {
+            "labels": ["Pay"],
+            "role": "Button",
+            "onClick": {}
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+An empty accessibility hierarchy retains its frame dimensions and has an empty `elements` array.
+Each entry contains `bounds` and the collected `semantics`. The array preserves traversal order
+and duplicate labels. The JSON omits internal traversal IDs and neighbor references so that
+renaming a label changes only the affected entry.
+
+The `semantics` object stores labels as an ordered array. It can include a Compose `role` or an
+Android accessibility `className`, state such as selection and progress, and actions with their
+labels when available. An empty `onClick` object represents an unlabeled click action. Merged
+Compose controls use the collected merged semantics. The diagnostic legend displays the
+contributing nodes in descendant-first order.
+
+Bounds are pixel coordinates relative to the top-left of the unscaled render canvas.
+`renderWidth` and `renderHeight` describe that canvas. `imageWidth` and `imageHeight`
+describe the corresponding image delivered to the snapshot handler, after framing and
+optional downscaling. To draw an element's bounds on that image, multiply horizontal
+coordinates by `imageWidth / renderWidth` and vertical coordinates by
+`imageHeight / renderHeight`, using floating-point division. Use separate ratios because
+image dimensions are rounded to whole pixels. With `useDeviceResolution = true`, both
+ratios are one. Retain out-of-canvas bounds; clip only when drawing the visualization.
+
+When `app.cash.paparazzi.reportType=native`, a missing or mismatched accessibility artifact
+attaches an image to the failing test's report. It shows the current snapshot with accessibility
+highlights and the same legend used by `AccessibilityRenderExtension`, drawn from the captured
+hierarchy without rerendering the UI. Diagnostics retain full render resolution, including when
+the golden screenshot is downscaled, so the captured UI and legend text remain readable.
+This diagnostic image is not recorded or compared as a golden and is not generated for legacy
+reports or passing artifact checks. Re-record accessibility goldens from earlier formats to
+adopt schema version 1.
+
 Things to Look For
 -------
 

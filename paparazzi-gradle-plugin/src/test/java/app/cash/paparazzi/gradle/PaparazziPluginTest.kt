@@ -435,6 +435,26 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun accessibilityHierarchyArtifactsWithoutCompose() {
+    val fixtureRoot = File("src/test/projects/accessibility-artifacts-without-compose")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    val artifactFlag = "-Papp.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true"
+
+    gradleRunner
+      .withArguments("recordPaparazziDebug", artifactFlag, "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val snapshot = File(snapshotsDir, "images/app.cash.paparazzi.plugin.test_AccessibilityArtifactsTest_snapshot.png")
+    assertThat(snapshot.exists()).isTrue()
+
+    val result = gradleRunner
+      .withArguments("verifyPaparazziDebug", artifactFlag, "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":testDebugUnitTest")!!.outcome).isEqualTo(SUCCESS)
+  }
+
+  @Test
   fun recordAllVariants() {
     val fixtureRoot = File("src/test/projects/record-mode")
     File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
@@ -1741,6 +1761,131 @@ class PaparazziPluginTest {
     gradleRunner
       .withArguments("verifyPaparazziDebug", "--stacktrace")
       .runFixture(fixtureRoot) { build() }
+  }
+
+  @Test
+  fun accessibilityHierarchyArtifactsOptIn() {
+    val fixtureRoot = File("src/test/projects/accessibility-hierarchy-artifact")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    val accessibilitySnapshot = File(
+      snapshotsDir,
+      "artifacts/accessibility-hierarchy/app.cash.paparazzi.plugin.test_AccessibilityHierarchyArtifactTest_record_accessibility.json"
+    )
+
+    val recordResult = gradleRunner
+      .withArguments("recordPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    with(recordResult.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(SUCCESS)
+    }
+    assertThat(accessibilitySnapshot.exists()).isTrue()
+    val artifact = Moshi.Builder().build().adapter(Map::class.java).fromJson(accessibilitySnapshot.readText())!!
+    assertThat(artifact["schemaVersion"]).isEqualTo(1.0)
+    val frame = (artifact["frames"] as List<*>).single() as Map<*, *>
+    val labels = (frame["elements"] as List<*>).flatMap { element ->
+      val semantics = (element as Map<*, *>)["semantics"] as Map<*, *>
+      semantics["labels"] as? List<*> ?: emptyList<Any>()
+    }
+    assertThat(labels).containsExactly("Dialog overlay", "First", "Second").inOrder()
+
+    val composeSnapshot = File(
+      snapshotsDir,
+      "artifacts/accessibility-hierarchy/app.cash.paparazzi.plugin.test_AccessibilityHierarchyArtifactTest_composeSemantics.json"
+    )
+    val compose = Moshi.Builder().build().adapter(Map::class.java).fromJson(composeSnapshot.readText())!!
+    val composeFrame = (compose["frames"] as List<*>).single() as Map<*, *>
+    val semantics = (composeFrame["elements"] as List<*>).map { (it as Map<*, *>)["semantics"] }
+    // Identical legends can represent different roles. Only the visible clickable parent supplies an action.
+    assertThat(semantics).containsExactly(
+      mapOf("labels" to listOf("Pay"), "role" to "Button"),
+      mapOf("labels" to listOf("Pay, Button")),
+      mapOf("labels" to listOf("Pay"), "onClick" to emptyMap<String, Any>()),
+      mapOf("labels" to listOf("Pay"))
+    ).inOrder()
+
+    val verifyResult = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    with(verifyResult.task(":testDebugUnitTest")) {
+      assertThat(this).isNotNull()
+      assertThat(this!!.outcome).isEqualTo(SUCCESS)
+    }
+
+    val unrelatedFile = File(snapshotsDir, "artifacts/other.json").apply { writeText("{}") }
+    gradleRunner
+      .withArguments("deletePaparazziSnapshots", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    assertThat(accessibilitySnapshot.exists()).isFalse()
+    assertThat(composeSnapshot.exists()).isFalse()
+    assertThat(unrelatedFile.exists()).isTrue()
+  }
+
+  @Test
+  fun accessibilityArtifactFailureNativeReport() {
+    val fixtureRoot = File("src/test/projects/accessibility-hierarchy-artifact")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    File(fixtureRoot, "build").registerForDeletionOnExit()
+    val snapshotName = "app.cash.paparazzi.plugin.test_AccessibilityHierarchyArtifactTest_record_accessibility"
+    val golden = File(snapshotsDir, "artifacts/accessibility-hierarchy/$snapshotName.json")
+    val imageFile = File(snapshotsDir, "images/$snapshotName.png")
+    val failureImage = File(fixtureRoot, "build/paparazzi/failures/debug/accessibility-$snapshotName.png")
+    val smallSnapshotName = "app.cash.paparazzi.plugin.test_AccessibilityHierarchyArtifactTest_recordSmall_accessibility"
+    val smallGolden = File(snapshotsDir, "artifacts/accessibility-hierarchy/$smallSnapshotName.json")
+    val smallImageFile = File(snapshotsDir, "images/$smallSnapshotName.png")
+    val smallFailureImage = File(fixtureRoot, "build/paparazzi/failures/debug/accessibility-$smallSnapshotName.png")
+
+    gradleRunner
+      .withArguments("recordPaparazziDebug", "-Papp.cash.paparazzi.reportType=native", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    val originalImage = imageFile.readBytes()
+    val originalArtifact = golden.readText()
+    val originalSmallImage = smallImageFile.readBytes()
+    val originalSmallArtifact = smallGolden.readText()
+    assertThat(failureImage.exists()).isFalse()
+    assertThat(smallFailureImage.exists()).isFalse()
+
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "-Papp.cash.paparazzi.reportType=native", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    assertThat(failureImage.exists()).isFalse()
+    assertThat(smallFailureImage.exists()).isFalse()
+
+    // Change only semantics: the main image still matches, so this attachment must come from
+    // artifact verification rather than the pixel diff path. The dialog exercises window bounds.
+    golden.writeText(originalArtifact.replace("Dialog overlay", "Expected dialog"))
+    smallGolden.writeText(originalSmallArtifact.replace("Icon", "Expected icon"))
+    val result = gradleRunner
+      .withArguments("verifyPaparazziDebug", "-Papp.cash.paparazzi.reportType=native", "--stacktrace")
+      .runFixture(fixtureRoot) { buildAndFail() }
+    assertThat(result.task(":testDebugUnitTest")!!.outcome).isEqualTo(TaskOutcome.FAILED)
+    val artifactDiff =
+      File(fixtureRoot, "build/paparazzi/failures/debug/diff-accessibility-hierarchy-$snapshotName.json.txt")
+    assertThat(artifactDiff.readText()).contains("Artifact mismatch for 'accessibility-hierarchy.json'")
+    assertAttachmentPublished(fixtureRoot, "AccessibilityHierarchyArtifactTest", failureImage.name)
+    val snapshotImage = javax.imageio.ImageIO.read(imageFile)
+    val diagnosticImage = javax.imageio.ImageIO.read(failureImage)
+    assertThat(snapshotImage.height).isEqualTo(1000)
+    assertThat(diagnosticImage.width).isEqualTo(1080 * 2)
+    assertThat(diagnosticImage.height).isEqualTo(1920)
+    assertThat(imageFile.readBytes()).isEqualTo(originalImage)
+    assertThat(File(fixtureRoot, "build/paparazzi/failures/debug/delta-$snapshotName.png").exists()).isFalse()
+    assertAttachmentPublished(fixtureRoot, "AccessibilityHierarchyArtifactTest", smallFailureImage.name)
+    val smallSnapshotImage = javax.imageio.ImageIO.read(smallImageFile)
+    val smallDiagnosticImage = javax.imageio.ImageIO.read(smallFailureImage)
+    assertThat(smallSnapshotImage.width).isLessThan(100)
+    assertThat(smallDiagnosticImage.width).isGreaterThan(smallSnapshotImage.width * 2)
+    assertThat(smallDiagnosticImage.height).isGreaterThan(smallSnapshotImage.height)
+    assertThat(smallImageFile.readBytes()).isEqualTo(originalSmallImage)
+    assertThat(File(fixtureRoot, "build/paparazzi/failures/debug/delta-$smallSnapshotName.png").exists()).isFalse()
+
+    golden.writeText(originalArtifact)
+    smallGolden.writeText(originalSmallArtifact)
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "-Papp.cash.paparazzi.reportType=native", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    assertThat(failureImage.exists()).isFalse()
+    assertThat(smallFailureImage.exists()).isFalse()
   }
 
   @Test

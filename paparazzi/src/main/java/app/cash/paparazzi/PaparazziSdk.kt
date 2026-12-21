@@ -44,6 +44,9 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.cash.paparazzi.accessibility.AccessibilityFailureImage
+import app.cash.paparazzi.accessibility.AccessibilityHierarchyGenerator
+import app.cash.paparazzi.accessibility.AccessibilityHierarchyJsonSerializer
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import app.cash.paparazzi.agent.InterceptorRegistrar
 import app.cash.paparazzi.internal.ImageUtils
@@ -96,6 +99,7 @@ public class PaparazziSdk @JvmOverloads constructor(
   private val onNewFrame: (BufferedImage) -> Unit
 ) {
   private var validateAccessibility = false
+  internal var onAccessibilityHierarchiesGenerated: (List<String>, () -> BufferedImage) -> Unit = { _, _ -> }
 
   @Deprecated(
     "validateAccessibility is deprecated. " +
@@ -391,7 +395,16 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
           validateLayoutAccessibility(modifiedView, image)
         }
-        onNewFrame(scaleImage(frameImage(image)))
+        val framedImage = frameImage(image)
+        val snapshotImage = scaleImage(framedImage)
+        // The FPS marker also excludes single-frame GIFs. The render extension already captures a legend.
+        if (fps == -1 && java.lang.Boolean.getBoolean(Flags.ACCESSIBILITY_HIERARCHY_ARTIFACTS_ENABLED) &&
+          renderExtensions.none { it is AccessibilityRenderExtension }
+        ) {
+          deliverAccessibleSnapshot(view, framedImage, snapshotImage)
+        } else {
+          onNewFrame(snapshotImage)
+        }
       }
     } finally {
       if (hasLifecycleOwnerRuntime) {
@@ -415,6 +428,36 @@ public class PaparazziSdk @JvmOverloads constructor(
       mLastFrameTimeNanos.set(choreographer, 0L)
 
       Thread.setDefaultUncaughtExceptionHandler(previousUncaughtExceptionHandler)
+    }
+  }
+
+  private fun deliverAccessibleSnapshot(view: View, framedImage: BufferedImage, snapshotImage: BufferedImage) {
+    // Layoutlib exposes attached windows through systemRootViews. Collect each root once, overlays first.
+    val primaryRoot = view.rootView
+    val windowRoots = bridgeRenderSession.systemRootViews
+      .map { (it.viewObject as View).rootView }
+      .distinct()
+      .filterNot { it === primaryRoot } + primaryRoot
+    val frame = AccessibilityHierarchyGenerator().generate(windowRoots, framedImage.width, framedImage.height)
+    val hierarchy = AccessibilityHierarchyJsonSerializer().toHierarchyString(
+      frame.copy(imageWidth = snapshotImage.width, imageHeight = snapshotImage.height)
+    )
+
+    // Verify both artifacts even on a pixel mismatch, keeping the image failure primary.
+    var imageFailure: Throwable? = null
+    try {
+      onNewFrame(snapshotImage)
+    } catch (failure: Throwable) {
+      imageFailure = failure
+      throw failure
+    } finally {
+      try {
+        onAccessibilityHierarchiesGenerated(listOf(hierarchy)) {
+          AccessibilityFailureImage.render(context, framedImage, frame)
+        }
+      } catch (artifactFailure: Throwable) {
+        imageFailure?.addSuppressed(artifactFailure) ?: throw artifactFailure
+      }
     }
   }
 
