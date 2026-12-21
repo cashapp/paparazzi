@@ -30,6 +30,20 @@ class AccessibilityElementCollectorSnapshotTest {
   )
 
   @Test
+  fun `collection preserves window order and identical elements across roots`() {
+    fun window(label: String) =
+      FrameLayout(paparazzi.context).apply {
+        addView(TextView(context).apply { text = label })
+      }
+
+    val roots = listOf(window("Pay"), window("Dialog"), window("Pay"))
+    val elements = AccessibilityElementCollector().collect(roots)
+
+    assertThat(elements.map { it.legendText }).containsExactly("Pay", "Dialog", "Pay").inOrder()
+    assertThat(elements.first()).isEqualTo(elements.last())
+  }
+
+  @Test
   fun `an unlabeled click is retained without adding text to the legend`() {
     val view = TextView(paparazzi.context).apply {
       text = "Pay"
@@ -156,12 +170,7 @@ private class CollectingAccessibilityRenderExtension(
       viewTreeObserver.addOnPreDrawListener(object : OnPreDrawListener {
         override fun onPreDraw(): Boolean {
           viewTreeObserver.removeOnPreDrawListener(this)
-          onElementsCollected(
-            collector.collect(
-              rootView = this@apply,
-              windowManagerRootView = null
-            ).toList()
-          )
+          onElementsCollected(collector.collect(listOf(this@apply)))
           return true
         }
       })

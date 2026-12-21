@@ -125,12 +125,9 @@ public class AccessibilityRenderExtension : RenderExtension {
           windowManagerRootView?.measureAndLayoutCompose()
           measureAndLayoutCompose()
           val windowElements = windowManagerRootView?.let {
-            accessibilityElementCollector.collect(rootView = it, windowManagerRootView = null)
-          } ?: emptySet()
-          val baseElements = accessibilityElementCollector.collect(
-            rootView = this@apply,
-            windowManagerRootView = null
-          )
+            accessibilityElementCollector.collect(listOf(it))
+          }.orEmpty()
+          val baseElements = accessibilityElementCollector.collect(listOf(this@apply))
           windowOverlayDrawable.updateElements(windowElements)
           baseOverlayDrawable.updateElements(baseElements)
           // The legend lists every element, in the order the two-root collection produced them.

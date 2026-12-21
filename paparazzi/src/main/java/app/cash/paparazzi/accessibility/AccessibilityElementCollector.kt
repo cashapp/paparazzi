@@ -30,21 +30,16 @@ import androidx.core.view.isVisible
  * Collects accessibility metadata from a rendered Paparazzi view hierarchy.
  *
  * This collector traverses both classic Android views and Compose semantics nodes, applies
- * Paparazzi's accessibility ordering rules, and returns the resulting [AccessibilityElement] set
- * used by accessibility-specific tooling (for example, overlay rendering and future manifest
- * generation).
+ * Paparazzi's accessibility ordering rules, and preserves duplicate entries in the ordered
+ * list used for overlay rendering and accessibility artifacts.
  */
 internal class AccessibilityElementCollector {
-  /**
-   * Collects accessibility elements from the provided render roots.
-   *
-   * [windowManagerRootView] is optional and is used for UI that renders in separate windows
-   * (dialogs, popups, etc.). [rootView] is always traversed.
-   */
-  fun collect(rootView: View, windowManagerRootView: View?): Set<AccessibilityElement> =
-    buildSet {
-      windowManagerRootView?.processAccessibleChildren { add(it) }
-      rootView.processAccessibleChildren { add(it) }
+  /** Collect each root in caller-provided order, keeping elements with identical labels and bounds. */
+  fun collect(windowRoots: List<View>): List<AccessibilityElement> =
+    buildList {
+      windowRoots.forEach { rootView ->
+        rootView.processAccessibleChildren(::add)
+      }
     }
 
   private fun View.processAccessibleChildren(processElement: (AccessibilityElement) -> Unit) {
