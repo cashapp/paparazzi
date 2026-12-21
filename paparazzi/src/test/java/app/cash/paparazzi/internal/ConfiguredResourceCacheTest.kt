@@ -18,7 +18,7 @@ class ConfiguredResourceCacheTest {
   fun reusesEquivalentConfigurationsWithoutMixingLocales() {
     val repository = repository()
     val cache = ConfiguredResourceCache()
-    val normal = DeviceConfig.NEXUS_5.folderConfiguration
+    val normal = DeviceConfig.NEXUS_5.copy(locale = null).folderConfiguration
     val original = cache.get(repository, normal)
     val originalCancel = original[ResourceNamespace.ANDROID, ResourceType.STRING]!!["cancel"]!!.value
     assertThat(cache.get(repository, FolderConfiguration.copyOf(normal))).isSameInstanceAs(original)
