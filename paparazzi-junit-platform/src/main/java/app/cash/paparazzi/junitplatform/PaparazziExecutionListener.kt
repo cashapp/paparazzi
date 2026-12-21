@@ -15,6 +15,9 @@
  */
 package app.cash.paparazzi.junitplatform
 
+import com.squareup.moshi.Json
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.junit.platform.engine.EngineExecutionListener
 import org.junit.platform.engine.TestDescriptor
 import org.junit.platform.engine.TestExecutionResult
@@ -26,13 +29,10 @@ import java.io.File
 /**
  * Wraps the [EngineExecutionListener] passed in by JUnit Platform.
  *
- * On `executionFinished` for leaf test descriptors, scans Paparazzi's failure
- * directory for any diff images produced during the test method and emits each
- * one as a [FileEntry] attachment on that test descriptor. Diff files are
- * discovered by filesystem convention: Paparazzi writes them to
- * `paparazzi.failures.dir` with names of the form
- * `delta-<packageName>_<simpleClassName>_<methodName>[_<label>].png`. The class comes from the
- * descriptor's [MethodSource], the method name from [methodNameOf].
+ * On `executionFinished` for leaf test descriptors, publishes Paparazzi diff images as
+ * [FileEntry] attachments. Diffs are resolved from structured verification metadata written
+ * next to each failure (`*.verification.json`). Filename prefix matching remains as a fallback
+ * for failure directories produced by older Paparazzi versions.
  *
  * All other events are forwarded to the delegate unchanged.
  */
@@ -80,9 +80,45 @@ internal class PaparazziExecutionListener(
     val simpleClassName = source.className.substringAfterLast('.')
     val methodName = methodNameOf(testDescriptor, source).replace(WHITESPACE, "_")
 
-    val prefix = "delta-${packageName}_${simpleClassName}_$methodName"
+    val sidecarDiffs = diffsFromVerificationMetadata(failureDir, packageName, simpleClassName, methodName)
+    val diffs = sidecarDiffs.ifEmpty {
+      diffsFromDeltaFileNames(failureDir, packageName, simpleClassName, methodName)
+    }
 
-    failureDir.listFiles()
+    diffs.forEach { file ->
+      delegate.fileEntryPublished(
+        testDescriptor,
+        FileEntry.from(file.toPath(), "image/png")
+      )
+    }
+  }
+
+  private fun diffsFromVerificationMetadata(
+    failureDir: File,
+    packageName: String,
+    simpleClassName: String,
+    methodName: String
+  ): List<File> {
+    return failureDir.listFiles()
+      ?.filter { it.isFile && it.name.endsWith(VERIFICATION_FAILURE_SUFFIX) }
+      ?.mapNotNull { file -> runCatching { failureAdapter.fromJson(file.readText()) }.getOrNull() }
+      ?.filter { failure ->
+        failure.packageName == packageName &&
+          failure.className == simpleClassName &&
+          failure.methodName.replace(WHITESPACE, "_") == methodName
+      }
+      ?.mapNotNull { failure -> File(failure.diff).takeIf { it.isFile } }
+      .orEmpty()
+  }
+
+  private fun diffsFromDeltaFileNames(
+    failureDir: File,
+    packageName: String,
+    simpleClassName: String,
+    methodName: String
+  ): List<File> {
+    val prefix = "delta-${packageName}_${simpleClassName}_$methodName"
+    return failureDir.listFiles()
       ?.filter { file ->
         val name = file.name
         if (!name.startsWith(prefix) || !name.endsWith(".png")) return@filter false
@@ -90,16 +126,24 @@ internal class PaparazziExecutionListener(
         val boundary = name.getOrNull(prefix.length)
         boundary == '.' || boundary == '_'
       }
-      ?.forEach { file ->
-        delegate.fileEntryPublished(
-          testDescriptor,
-          FileEntry.from(file.toPath(), "image/png")
-        )
-      }
+      .orEmpty()
   }
 
   private companion object {
     const val SYSTEM_PROPERTY_FAILURES_DIR: String = "paparazzi.failures.dir"
+    const val VERIFICATION_FAILURE_SUFFIX: String = ".verification.json"
     val WHITESPACE = Regex("\\s")
+    val failureAdapter = Moshi.Builder()
+      .addLast(KotlinJsonAdapterFactory())
+      .build()
+      .adapter(VerificationFailureAttachment::class.java)
   }
 }
+
+internal data class VerificationFailureAttachment(
+  @Json(name = "package")
+  val packageName: String = "",
+  val className: String = "",
+  val methodName: String = "",
+  val diff: String = ""
+)

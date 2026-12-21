@@ -3,4 +3,6 @@ apply plugin: 'com.vanniktech.maven.publish'
 
 dependencies {
   implementation libs.junit.platform.engine
+  implementation libs.moshi.core
+  implementation libs.moshi.kotlinReflect
 }
