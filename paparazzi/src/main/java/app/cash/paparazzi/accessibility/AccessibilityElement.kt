@@ -72,10 +72,7 @@ internal data class AccessibilityElement(
         toggleableState,
         progress,
         setProgress,
-        mainAccessibilityText.takeUnless {
-          (isMissingDescription && it == MISSING_DESCRIPTION_LABEL) ||
-            it.isNullOrBlank()
-        },
+        mainAccessibilityText.takeUnless { isMissingDescription && it == MISSING_DESCRIPTION_LABEL },
         role,
         editable,
         disabled,
@@ -87,7 +84,7 @@ internal data class AccessibilityElement(
         customActions
       )
       return if (textList.isNotEmpty()) {
-        (textList + isInList).filterNotNull().filter { it.isNotBlank() }.joinToString(", ").replaceLineBreaks()
+        (textList + isInList).filterNotNull().joinToString(", ").replaceLineBreaks()
       } else {
         ""
       }
