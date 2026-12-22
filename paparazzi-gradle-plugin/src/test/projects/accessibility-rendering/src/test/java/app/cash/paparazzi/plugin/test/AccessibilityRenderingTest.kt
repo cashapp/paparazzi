@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -736,6 +739,45 @@ class AccessibilityRenderingTest {
         }
         TextButton(onClick = {}) {
           Text(text = "Save")
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `verify nested missing descriptions and inline links`() {
+    paparazzi.snapshot {
+      Column {
+        // Flagged: unlabeled IconButton inside a clickable Card is its own merge boundary.
+        Card(onClick = {}) {
+          Row {
+            Text("Notifications")
+            IconButton(onClick = {}) {
+              Icon(Icons.Default.Favorite, contentDescription = null)
+            }
+          }
+        }
+        // Flagged: unlabeled IconButton inside a clickable Row is its own merge boundary.
+        Row(Modifier.clickable {}) {
+          Text("Wi-Fi")
+          IconButton(onClick = {}) {
+            Icon(Icons.Default.Favorite, contentDescription = null)
+          }
+        }
+        // Not flagged: non-merging click action is absorbed by the labeled merging parent.
+        Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Container" }) {
+          Box(Modifier.size(48.dp).semantics { onClick { true } })
+        }
+        // Not flagged: inline text link is announced through its enclosing text.
+        Row(Modifier.clickable {}) {
+          Text(
+            buildAnnotatedString {
+              append("Read the ")
+              pushLink(LinkAnnotation.Clickable(tag = "terms") {})
+              append("terms")
+              pop()
+            }
+          )
         }
       }
     }
