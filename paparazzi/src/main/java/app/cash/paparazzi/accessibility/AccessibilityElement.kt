@@ -189,7 +189,7 @@ internal data class AccessibilityElement(
             else -> null
           },
           inList = inList,
-          onClick = nodeInfo.actionList.firstOrNull { it.id == ACTION_CLICK.id }?.let { Action(label = null) },
+          onClick = nodeInfo.actionList.firstOrNull { it.id == ACTION_CLICK.id }?.let { Action(it.label?.toString()) },
           customActions = computeCustomActions()
         )
       )
@@ -314,7 +314,7 @@ internal data class AccessibilityElement(
       val nodeInfo = createAccessibilityNodeInfo()
       accessibilityDelegate?.onInitializeAccessibilityNodeInfo(this, nodeInfo)
       return nodeInfo.actionList
-        .filter { it.id > 0 }
+        .filter { it.id > 0 && it.id != ACTION_CLICK.id }
         .mapNotNull { it.label?.toString() }
         .takeIf { it.isNotEmpty() }
     }

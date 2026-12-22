@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver.OnPreDrawListener
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityNodeInfo.CollectionInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -41,6 +42,28 @@ class AccessibilityElementCollectorSnapshotTest {
     assertThat(element.semantics.className).isEqualTo("android.widget.TextView")
     assertThat(element.semantics.onClick).isEqualTo(AccessibilitySemantics.Action(label = null))
     assertThat(element.legendText).isEqualTo("Pay")
+  }
+
+  @Test
+  fun `a labeled click belongs to onClick and appears once in the view legend`() {
+    val view = TextView(paparazzi.context).apply {
+      text = "Pay"
+      setOnClickListener {}
+      accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+          super.onInitializeAccessibilityNodeInfo(host, info)
+          info.addAction(AccessibilityAction(android.R.id.button1, "View receipt"))
+          info.addAction(AccessibilityAction(AccessibilityAction.ACTION_CLICK.id, "Pay securely"))
+        }
+      }
+    }
+
+    paparazzi.snapshot(view)
+
+    val element = collectedElements.single { it.semantics.labels == listOf("Pay") }
+    assertThat(element.semantics.onClick).isEqualTo(AccessibilitySemantics.Action("Pay securely"))
+    assertThat(element.semantics.customActions).containsExactly("View receipt")
+    assertThat(element.legendText).isEqualTo("Pay, <on-click>: Pay securely, <custom-action>: View receipt")
   }
 
   @Test
