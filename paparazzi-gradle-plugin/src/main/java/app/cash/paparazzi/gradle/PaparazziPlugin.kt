@@ -192,7 +192,7 @@ public class PaparazziPlugin @Inject constructor(
         task.moduleResourceDirs.set(sources.moduleResourceDirs.relativize(projectDirectory))
         task.aarExplodedDirs.set(sources.aarExplodedDirs.relativize(gradleHomeDir))
         task.projectAssetDirs.set(sources.localAssetDirs.relativize(projectDirectory))
-        task.moduleAssetDirs.set(sources.moduleAssetDirs.relativize(projectDirectory))
+        task.projectAssetDirs.addAll(sources.moduleAssetDirs.relativize(projectDirectory))
         task.aarAssetDirs.set(sources.aarAssetDirs.relativize(gradleHomeDir))
         task.paparazziResources.set(buildDirectory.file("intermediates/paparazzi/${variant.name}/resources.json"))
       }
