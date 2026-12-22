@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -20,11 +21,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
@@ -48,6 +55,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -707,6 +715,70 @@ class AccessibilityRenderingTest {
           Text("Second")
         }
         Text("Third")
+      }
+    }
+  }
+
+  @Test
+  fun `verify missing descriptions are flagged`() {
+    paparazzi.snapshot {
+      Column {
+        // Flagged: an icon-only button whose icon has no description.
+        IconButton(onClick = {}) {
+          Icon(Icons.Default.Favorite, contentDescription = null)
+        }
+        // Flagged: clickable with no other semantics.
+        Box(modifier = Modifier.size(48.dp).background(Color.LightGray).clickable {})
+        // Flagged: a role alone is not a description.
+        Box(modifier = Modifier.size(48.dp).background(Color.Gray).clickable(role = Role.Button) {})
+        // Flagged: a checkbox with no label.
+        Checkbox(checked = true, onCheckedChange = {})
+        // Not flagged: labelled by its icon's description or its text.
+        IconButton(onClick = {}) {
+          Icon(Icons.Default.Favorite, contentDescription = "Favorite")
+        }
+        TextButton(onClick = {}) {
+          Text(text = "Save")
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `verify nested missing descriptions and inline links`() {
+    paparazzi.snapshot {
+      Column {
+        // Flagged: unlabeled IconButton inside a clickable Card is its own merge boundary.
+        Card(onClick = {}) {
+          Row {
+            Text("Notifications")
+            IconButton(onClick = {}) {
+              Icon(Icons.Default.Favorite, contentDescription = null)
+            }
+          }
+        }
+        // Flagged: unlabeled IconButton inside a clickable Row is its own merge boundary.
+        Row(Modifier.clickable {}) {
+          Text("Wi-Fi")
+          IconButton(onClick = {}) {
+            Icon(Icons.Default.Favorite, contentDescription = null)
+          }
+        }
+        // Not flagged: non-merging click action is absorbed by the labeled merging parent.
+        Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Container" }) {
+          Box(Modifier.size(48.dp).semantics { onClick { true } })
+        }
+        // Not flagged: inline text link is announced through its enclosing text.
+        Row(Modifier.clickable {}) {
+          Text(
+            buildAnnotatedString {
+              append("Read the ")
+              pushLink(LinkAnnotation.Clickable(tag = "terms") {})
+              append("terms")
+              pop()
+            }
+          )
+        }
       }
     }
   }
