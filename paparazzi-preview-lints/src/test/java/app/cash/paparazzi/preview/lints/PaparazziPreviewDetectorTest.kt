@@ -192,17 +192,10 @@ class PaparazziPreviewDetectorTest {
         *COMPOSE_SOURCES.toTypedArray(),
         PAPARAZZI_ANNOTATION
       )
-      .issues(PaparazziPreviewDetector.PREVIEW_PARAMETERS_NOT_SUPPORTED)
+      .detector(PaparazziPreviewDetector())
       .skipTestModes(TestMode.SUPPRESSIBLE)
       .run()
-      .expect(
-        """
-        src/test/SamplePreviewParameter.kt:9: Error: @Preview of SamplePreview uses PreviewParameters which aren't currently supported. [PreviewParametersNotSupported]
-        @Paparazzi
-        ~~~~~~~~~~
-        1 errors, 0 warnings
-        """.trimIndent()
-      )
+      .expectClean()
   }
 
   private companion object {
