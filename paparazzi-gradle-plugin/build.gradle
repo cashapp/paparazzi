@@ -88,6 +88,7 @@ tasks.withType(Test).configureEach {
   dependsOn(':paparazzi-annotations:publishMavenPublicationToProjectLocalMavenRepository')
   dependsOn(':paparazzi-preview-runtime:publishMavenPublicationToProjectLocalMavenRepository')
   dependsOn(':paparazzi-preview-processor:publishMavenPublicationToProjectLocalMavenRepository')
+  dependsOn(':paparazzi-preview-test-junit:publishMavenPublicationToProjectLocalMavenRepository')
 }
 
 // When cleaning this project, we also want to clean the test projects.
