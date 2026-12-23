@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.SideEffect
@@ -21,12 +22,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
+import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import org.junit.Rule
 import org.junit.Test
 
@@ -36,6 +39,32 @@ class AccessibilityBoundsRegressionTest {
     deviceConfig = DeviceConfig.NEXUS_5.copy(screenWidth = 900, screenHeight = 1200),
     renderExtensions = setOf(AccessibilityRenderExtension())
   )
+
+  @Test
+  fun windowSizeExcludesLegend() {
+    paparazzi.snapshot {
+      val window = LocalWindowInfo.current.containerSize
+      BoxWithConstraints(Modifier.fillMaxSize().background(Color.White)) {
+        val content = constraints
+        Column(Modifier.padding(16.dp)) {
+          Text("Window ${window.width} x ${window.height}")
+          Text("Content ${content.maxWidth} x ${content.maxHeight}")
+        }
+      }
+    }
+  }
+
+  @Test
+  fun legendFollowsExpandedContent() {
+    paparazzi.unsafeUpdateConfig(renderingMode = RenderingMode.FULL_EXPAND)
+    paparazzi.snapshot {
+      // Expand past the 300 x 400 dp device on both axes.
+      Box(Modifier.size(480.dp, 600.dp).background(Color.LightGray).padding(16.dp)) {
+        Text("Start", Modifier.align(Alignment.TopStart))
+        Text("End", Modifier.align(Alignment.BottomEnd))
+      }
+    }
+  }
 
   @Test
   fun boundsFollowMeasuredHeader() {
