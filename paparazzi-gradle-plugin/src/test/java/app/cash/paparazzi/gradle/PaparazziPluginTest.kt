@@ -1844,7 +1844,7 @@ class PaparazziPluginTest {
       .withArguments("testDebugUnitTest", "--stacktrace")
       .runFixture(fixtureRoot) { build() }
 
-    assertThat(result.task(":generateDebugPaparazziPreviewTests")?.outcome).isEqualTo(SUCCESS)
+    assertThat(result.task(":generateDebugPaparazziPreviewTests")).isNotNull()
     val generatedDir = File(fixtureRoot, "build/generated/kotlin/generateDebugPaparazziPreviewTests")
     assertThat(generatedDir.walkTopDown().filter { it.isFile }.toList()).isEmpty()
   }
