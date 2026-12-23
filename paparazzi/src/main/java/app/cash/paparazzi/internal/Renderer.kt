@@ -21,6 +21,7 @@ import app.cash.paparazzi.Environment
 import app.cash.paparazzi.Flags
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.getFieldReflectively
+import app.cash.paparazzi.internal.layoutlib.BackgroundThreadSupport
 import app.cash.paparazzi.internal.resources.AarSourceResourceRepository
 import app.cash.paparazzi.internal.resources.AppResourceRepository
 import app.cash.paparazzi.internal.resources.FrameworkResourceRepository
@@ -108,6 +109,7 @@ internal class Renderer(
       ) { "Failed to init Bridge." }
     }
     configureBuildProperties()
+    BackgroundThreadSupport.start()
     Bridge.getLock()
       .lock()
     try {
