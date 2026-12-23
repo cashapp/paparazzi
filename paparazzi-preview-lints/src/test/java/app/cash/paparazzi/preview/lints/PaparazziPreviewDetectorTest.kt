@@ -198,6 +198,130 @@ class PaparazziPreviewDetectorTest {
       .expectClean()
   }
 
+  @Test
+  fun multiPreviewAnnotation() {
+    lint()
+      .files(
+        kotlin(
+          """
+          package test
+
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.tooling.preview.Preview
+          import app.cash.paparazzi.annotations.Paparazzi
+
+          @Preview(name = "Light")
+          @Preview(name = "Dark", uiMode = 0x20)
+          annotation class LightDarkPreviews
+
+          @Paparazzi
+          @LightDarkPreviews
+          @Composable
+          fun SamplePreview() {}
+          """
+        ).indented(),
+        *COMPOSE_SOURCES.toTypedArray(),
+        PAPARAZZI_ANNOTATION
+      )
+      .detector(PaparazziPreviewDetector())
+      .skipTestModes(TestMode.SUPPRESSIBLE)
+      .run()
+      .expectClean()
+  }
+
+  @Test
+  fun metaAnnotation() {
+    lint()
+      .files(
+        kotlin(
+          """
+          package test
+
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.tooling.preview.Preview
+          import app.cash.paparazzi.annotations.Paparazzi
+
+          @Paparazzi
+          @Preview
+          annotation class Snapshot
+
+          @Snapshot
+          @Composable
+          fun SamplePreview() {}
+          """
+        ).indented(),
+        *COMPOSE_SOURCES.toTypedArray(),
+        PAPARAZZI_ANNOTATION
+      )
+      .detector(PaparazziPreviewDetector())
+      .skipTestModes(TestMode.SUPPRESSIBLE)
+      .run()
+      .expectClean()
+  }
+
+  @Test
+  fun metaAnnotationOnPrivateFunction() {
+    lint()
+      .files(
+        kotlin(
+          """
+          package test
+
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.tooling.preview.Preview
+          import app.cash.paparazzi.annotations.Paparazzi
+
+          @Paparazzi
+          annotation class Snapshot
+
+          @Snapshot
+          annotation class NestedSnapshot
+
+          @NestedSnapshot
+          @Preview
+          @Composable
+          private fun SamplePreview() {}
+          """
+        ).indented(),
+        *COMPOSE_SOURCES.toTypedArray(),
+        PAPARAZZI_ANNOTATION
+      )
+      .issues(PaparazziPreviewDetector.PRIVATE_PREVIEW_DETECTED)
+      .skipTestModes(TestMode.SUPPRESSIBLE)
+      .run()
+      .expect(
+        """
+        src/test/Snapshot.kt:13: Error: SamplePreview is private. Make it internal or public to generate a snapshot. [PrivatePreviewDetected]
+        @NestedSnapshot
+        ~~~~~~~~~~~~~~~
+        1 errors, 0 warnings
+        """.trimIndent()
+      )
+  }
+
+  @Test
+  fun unrelatedAnnotationIsIgnored() {
+    lint()
+      .files(
+        kotlin(
+          """
+          package test
+
+          annotation class Unrelated
+
+          @Unrelated
+          fun NotAPreview() {}
+          """
+        ).indented(),
+        *COMPOSE_SOURCES.toTypedArray(),
+        PAPARAZZI_ANNOTATION
+      )
+      .detector(PaparazziPreviewDetector())
+      .skipTestModes(TestMode.SUPPRESSIBLE)
+      .run()
+      .expectClean()
+  }
+
   private companion object {
     private val COMPOSE_SOURCES =
       listOf(
@@ -267,7 +391,7 @@ class PaparazziPreviewDetectorTest {
       """
       package app.cash.paparazzi.annotations
 
-      @Target(AnnotationTarget.FUNCTION)
+      @Target(AnnotationTarget.ANNOTATION_CLASS, AnnotationTarget.FUNCTION)
       @Retention(AnnotationRetention.BINARY)
       annotation class Paparazzi
       """

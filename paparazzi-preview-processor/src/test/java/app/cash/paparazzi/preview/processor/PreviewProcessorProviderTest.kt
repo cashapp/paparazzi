@@ -463,6 +463,97 @@ class PreviewProcessorProviderTest {
       .inOrder()
   }
 
+  @Test
+  fun metaAnnotation() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview(name = "Light", uiMode = 0x10)
+        @Preview(name = "Dark", uiMode = 0x20)
+        annotation class Snapshot
+
+        @Snapshot
+        annotation class NestedSnapshot
+
+        @Snapshot
+        @Composable
+        fun SamplePreview() = Unit
+
+        @NestedSnapshot
+        @Composable
+        fun NestedPreview() = Unit
+
+        @Preview
+        @Composable
+        fun NotSnapshotted() = Unit
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    val previews = previewsFile("SamplePreview").readText()
+    assertThat(Regex("composable = \\{ test.SamplePreview\\(\\) }").findAll(previews).count()).isEqualTo(2)
+    assertThat(Regex("composable = \\{ test.NestedPreview\\(\\) }").findAll(previews).count()).isEqualTo(2)
+    assertThat(previews).doesNotContain("NotSnapshotted")
+  }
+
+  @Test
+  fun metaAnnotationFromDependency() {
+    val library = KotlinCompilation().apply {
+      workingDir = temporaryFolder.newFolder("library")
+      inheritClassPath = true
+      sources = COMPOSE_SOURCES + PAPARAZZI_ANNOTATION_SOURCE + SourceFile.kotlin(
+        "Snapshot.kt",
+        """
+        package library
+
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview(name = "Light", uiMode = 0x10)
+        @Preview(name = "Dark", uiMode = 0x20)
+        annotation class Snapshot
+        """.trimIndent()
+      )
+      kotlincArguments = listOf("-Xjvm-default=all")
+    }.compile()
+    assertThat(library.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import library.Snapshot
+
+        @Snapshot
+        @Composable
+        fun SamplePreview() = Unit
+        """.trimIndent()
+      )
+    ).apply {
+      classpaths += library.outputDirectory
+    }
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    val previews = previewsFile("SamplePreview").readText()
+    assertThat(previews).contains("uiMode = 16,")
+    assertThat(previews).contains("uiMode = 32,")
+  }
+
   private fun prepareCompilation(vararg sourceFiles: SourceFile): KotlinCompilation =
     KotlinCompilation()
       .apply {
@@ -574,7 +665,7 @@ class PreviewProcessorProviderTest {
         "Paparazzi.kt",
         """
         package app.cash.paparazzi.annotations
-        @Target(AnnotationTarget.FUNCTION)
+        @Target(AnnotationTarget.ANNOTATION_CLASS, AnnotationTarget.FUNCTION)
         @Retention(AnnotationRetention.BINARY)
         annotation class Paparazzi
         """.trimIndent()
