@@ -580,10 +580,11 @@ class PreviewProcessorProviderTest {
         """.trimIndent()
       )
 
+    // Read as text: KSP rejects source paths on a different drive than its output on Windows.
     private val PAPARAZZI_PREVIEW_RUNTIME_SOURCES =
       File("../paparazzi-preview-runtime/src/main/java/app/cash/paparazzi/preview/runtime")
         .listFiles()!!
         .sorted()
-        .map { SourceFile.fromPath(it) }
+        .map { SourceFile.kotlin(it.name, it.readText()) }
   }
 }

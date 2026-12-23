@@ -1701,6 +1701,22 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun previewProcessor() {
+    val fixtureRoot = File("src/test/projects/preview-processor")
+
+    val result = gradleRunner
+      .withArguments("testDebugUnitTest", "-PpaparazziVersion=$VERSION", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":kspDebugKotlin")).isNotNull()
+    val testResults = File(
+      fixtureRoot,
+      "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.GeneratedPreviewsTest.xml"
+    ).readText()
+    assertThat(testResults).contains("tests=\"4\" skipped=\"0\" failures=\"0\" errors=\"0\"")
+  }
+
+  @Test
   fun composeLeaks() {
     val fixtureRoot = File("src/test/projects/compose-leaks")
 
