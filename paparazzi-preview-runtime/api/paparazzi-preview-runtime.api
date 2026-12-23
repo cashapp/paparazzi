@@ -43,6 +43,22 @@ public final class app/cash/paparazzi/preview/runtime/PaparazziPreviewData$Provi
 	public final fun withPreviewParameterIndex (I)Lapp/cash/paparazzi/preview/runtime/PaparazziPreviewData$Provider;
 }
 
+public final class app/cash/paparazzi/preview/runtime/PaparazziPreviewLocator {
+	public static final field $stable I
+	public static final field INSTANCE Lapp/cash/paparazzi/preview/runtime/PaparazziPreviewLocator;
+	public final fun previews (Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/util/List;
+	public static synthetic fun previews$default (Lapp/cash/paparazzi/preview/runtime/PaparazziPreviewLocator;Ljava/lang/String;Ljava/lang/ClassLoader;ILjava/lang/Object;)Ljava/util/List;
+	public final fun providers (Ljava/lang/ClassLoader;)Ljava/util/List;
+	public static synthetic fun providers$default (Lapp/cash/paparazzi/preview/runtime/PaparazziPreviewLocator;Ljava/lang/ClassLoader;ILjava/lang/Object;)Ljava/util/List;
+	public final fun reset ()V
+}
+
+public abstract interface class app/cash/paparazzi/preview/runtime/PaparazziPreviewProvider {
+	public abstract fun getManifestId ()Ljava/lang/String;
+	public abstract fun getNamespace ()Ljava/lang/String;
+	public abstract fun previews ()Ljava/util/List;
+}
+
 public final class app/cash/paparazzi/preview/runtime/PreviewData {
 	public static final field $stable I
 	public fun <init> ()V
