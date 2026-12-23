@@ -1737,6 +1737,29 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun previewTestJunit() {
+    val fixtureRoot = File("src/test/projects/preview-test-junit")
+
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "-PpaparazziVersion=$VERSION", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val testResults = File(
+      fixtureRoot,
+      "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.PreviewSnapshotTest.xml"
+    ).readText()
+    assertThat(PREVIEW_TEST_NAME.findAll(testResults).map { it.groupValues[1] }.toList()).containsExactly(
+      "Previews_Configured",
+      "Previews_Configured,w_240,h_160,bg_ffffc107",
+      "Previews_Configured,fs_1.5,Dark,Normal",
+      "Previews_Configured,ar",
+      "Previews_Parameterized,name0",
+      "Previews_Parameterized,name1",
+      "Previews_Wrapped"
+    )
+  }
+
+  @Test
   fun composeLeaks() {
     val fixtureRoot = File("src/test/projects/compose-leaks")
 
@@ -2042,6 +2065,7 @@ class PaparazziPluginTest {
 
     private val CONFIG_ADAPTER =
       Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()!!.adapter(Config::class.java)
+    private val PREVIEW_TEST_NAME = Regex("""<testcase name="preview\[(.+?)]"""")
     private val MATCHES_PATTERN = Correspondence.from<String, String>(
       { actual, expected -> actual.matches(expected.toRegex()) }, "matches"
     )
