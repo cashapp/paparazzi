@@ -1733,7 +1733,7 @@ class PaparazziPluginTest {
       fixtureRoot,
       "consumer/build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.consumer.PreviewLocatorTest.xml"
     ).readText()
-    assertThat(testResults).contains("tests=\"2\" skipped=\"0\" failures=\"0\" errors=\"0\"")
+    assertThat(testResults).contains("tests=\"3\" skipped=\"0\" failures=\"0\" errors=\"0\"")
   }
 
   @Test
