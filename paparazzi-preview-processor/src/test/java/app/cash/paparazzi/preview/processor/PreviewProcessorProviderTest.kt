@@ -564,8 +564,9 @@ class PreviewProcessorProviderTest {
         """.trimIndent()
       )
 
-    private val PAPARAZZI_PREVIEW_DATA_RUNTIME_SOURCE = SourceFile.fromPath(
-      File("../paparazzi-preview-runtime/src/main/java/app/cash/paparazzi/preview/runtime/PaparazziPreviewData.kt")
-    )
+    // Read as text: KSP rejects source paths on a different drive than its output on Windows.
+    private val PAPARAZZI_PREVIEW_DATA_RUNTIME_SOURCE = File(
+      "../paparazzi-preview-runtime/src/main/java/app/cash/paparazzi/preview/runtime/PaparazziPreviewData.kt"
+    ).let { SourceFile.kotlin(it.name, it.readText()) }
   }
 }
