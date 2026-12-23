@@ -48,6 +48,7 @@ dependencies {
   fixtureClasspath libs.plugin.kotlin
   fixtureClasspath libs.plugin.kotlin.compose
   fixtureClasspath libs.plugin.android
+  fixtureClasspath libs.plugin.ksp
 }
 
 buildConfig {
@@ -84,6 +85,10 @@ tasks.withType(Test).configureEach {
   dependsOn(':paparazzi-junit-platform:publishMavenPublicationToProjectLocalMavenRepository')
   dependsOn(':paparazzi-junit-vintage:publishMavenPublicationToProjectLocalMavenRepository')
   dependsOn(':paparazzi-junit-jupiter:publishMavenPublicationToProjectLocalMavenRepository')
+  dependsOn(':paparazzi-annotations:publishMavenPublicationToProjectLocalMavenRepository')
+  dependsOn(':paparazzi-preview-runtime:publishMavenPublicationToProjectLocalMavenRepository')
+  dependsOn(':paparazzi-preview-processor:publishMavenPublicationToProjectLocalMavenRepository')
+  dependsOn(':paparazzi-preview-test-junit:publishMavenPublicationToProjectLocalMavenRepository')
 }
 
 // When cleaning this project, we also want to clean the test projects.

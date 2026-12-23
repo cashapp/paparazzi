@@ -118,6 +118,12 @@ public class PaparazziPlugin @Inject constructor(
       project.plugins.hasPlugin(KOTLIN_MULTIPLATFORM_PLUGIN)
     addTestDependency()
 
+    val previewsEnabled = previewsEnabled()
+    if (previewsEnabled) {
+      check(!isMultiplatformProject) { "$PREVIEW_ENABLED_PROPERTY is not supported in Kotlin Multiplatform projects." }
+      setupPreviews(extension, isInternal())
+    }
+
     val layoutlibNativeRuntimeFileCollection = project.setupLayoutlibRuntimeDependency()
     val layoutlibResourcesFileCollection = project.setupLayoutlibResourcesDependency()
 
@@ -155,6 +161,10 @@ public class PaparazziPlugin @Inject constructor(
           it.delete(files)
         }
       deleteVariants.configure { it.dependsOn(deleteVariant) }
+
+      if (previewsEnabled) {
+        registerPreviewTests(variant, testVariant, deleteVariant)
+      }
 
       val projectDirectory = project.layout.projectDirectory
       val buildDirectory = project.layout.buildDirectory
