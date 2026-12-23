@@ -1,0 +1,18 @@
+apply plugin: 'org.jetbrains.kotlin.jvm'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'com.vanniktech.maven.publish'
+apply plugin: 'aar2jar'
+
+aar2jar.configureForConfiguration("compileOnly")
+aar2jar.configureForConfiguration("testImplementation")
+
+dependencies {
+  api projects.paparazzi
+  api projects.paparazziPreviewRuntime
+
+  compileOnlyAarAsJar libs.androidx.compose.ui.android
+
+  testImplementationAarAsJar libs.androidx.compose.ui.android
+  testImplementation libs.junit
+  testImplementation libs.truth
+}
