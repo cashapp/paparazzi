@@ -31,8 +31,21 @@ public abstract class GeneratePreviewTestsTask : DefaultTask() {
   @get:Input
   public abstract val namespace: Property<String>
 
+  /** Also generate `PreviewAccessibilityTests`, rendered with `AccessibilityRenderExtension`. */
+  @get:Input
+  public abstract val accessibilityTests: Property<Boolean>
+
+  /** Include `@PreviewParameter` previews in `PreviewAccessibilityTests`. */
+  @get:Input
+  public abstract val accessibilityTestsIncludePreviewParameters: Property<Boolean>
+
   @get:OutputDirectory
   public abstract val outputDir: DirectoryProperty
+
+  init {
+    accessibilityTests.convention(false)
+    accessibilityTestsIncludePreviewParameters.convention(false)
+  }
 
   @TaskAction
   public fun generate() {
@@ -44,14 +57,44 @@ public abstract class GeneratePreviewTestsTask : DefaultTask() {
 
     val namespace = namespace.get()
     val packageDir = File(outputRoot, namespace.replace('.', '/')).apply { mkdirs() }
-    File(packageDir, "PreviewTests.kt").writeText(previewTestsSource(namespace))
+    File(packageDir, "PreviewTests.kt").writeText(
+      previewTestsSource(
+        namespace = namespace,
+        className = "PreviewTests",
+        renderingMode = "SHRINK",
+        includePreviewParameters = true,
+        accessibility = false
+      )
+    )
+    if (accessibilityTests.get()) {
+      File(packageDir, "PreviewAccessibilityTests.kt").writeText(
+        previewTestsSource(
+          namespace = namespace,
+          className = "PreviewAccessibilityTests",
+          // AccessibilityRenderExtension doesn't support SHRINK.
+          renderingMode = "NORMAL",
+          includePreviewParameters = accessibilityTestsIncludePreviewParameters.get(),
+          accessibility = true
+        )
+      )
+    }
   }
 
-  private fun previewTestsSource(namespace: String): String =
-    """
+  private fun previewTestsSource(
+    namespace: String,
+    className: String,
+    renderingMode: String,
+    includePreviewParameters: Boolean,
+    accessibility: Boolean
+  ): String {
+    val accessibilityImport =
+      if (accessibility) "\nimport app.cash.paparazzi.accessibility.AccessibilityRenderExtension" else ""
+    val renderExtensions = if (accessibility) ",\n    renderExtensions = setOf(AccessibilityRenderExtension())" else ""
+    val filter = if (includePreviewParameters) "" else "\n        .filterIsInstance<PaparazziPreviewData.Default>()"
+    return """
     |package $namespace
     |
-    |import app.cash.paparazzi.Paparazzi
+    |import app.cash.paparazzi.Paparazzi$accessibilityImport
     |import app.cash.paparazzi.preview.DefaultLocaleRule
     |import app.cash.paparazzi.preview.deviceConfig
     |import app.cash.paparazzi.preview.flatten
@@ -65,12 +108,12 @@ public abstract class GeneratePreviewTestsTask : DefaultTask() {
     |import org.junit.runners.Parameterized
     |
     |@RunWith(Parameterized::class)
-    |class PreviewTests(private val preview: PaparazziPreviewData) {
+    |class $className(private val preview: PaparazziPreviewData) {
     |  @get:Rule
     |  val paparazzi = Paparazzi(
     |    deviceConfig = preview.deviceConfig(),
-    |    renderingMode = RenderingMode.SHRINK,
-    |    supportsRtl = true
+    |    renderingMode = RenderingMode.$renderingMode,
+    |    supportsRtl = true$renderExtensions
     |  )
     |
     |  @get:Rule
@@ -85,9 +128,11 @@ public abstract class GeneratePreviewTestsTask : DefaultTask() {
     |    @JvmStatic
     |    @Parameterized.Parameters(name = "{0}")
     |    fun data(): List<PaparazziPreviewData> =
-    |      PaparazziPreviewLocator.previews(namespace = "$namespace").flatten()
+    |      PaparazziPreviewLocator.previews(namespace = "$namespace")$filter
+    |        .flatten()
     |  }
     |}
     |
     """.trimMargin()
+  }
 }

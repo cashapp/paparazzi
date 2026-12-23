@@ -1725,6 +1725,44 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun previewAnnotationAccessibilityTests() {
+    val fixtureRoot = File("src/test/projects/preview-annotation-accessibility")
+
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val testResults = File(
+      fixtureRoot,
+      "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.PreviewAccessibilityTests.xml"
+    ).readText()
+    assertThat(PREVIEW_TEST_NAME.findAll(testResults).map { it.groupValues[1] }.toList())
+      .containsExactly("Previews_SignIn")
+  }
+
+  @Test
+  fun previewAnnotationAccessibilityTestsIncludingPreviewParameters() {
+    val fixtureRoot = File("src/test/projects/preview-annotation-accessibility")
+
+    gradleRunner
+      .withArguments(
+        "testDebugUnitTest",
+        "--tests",
+        "app.cash.paparazzi.plugin.test.PreviewAccessibilityTests",
+        "-Papp.cash.paparazzi.preview.accessibilityTests.includePreviewParameters=true",
+        "--stacktrace"
+      )
+      .runFixture(fixtureRoot) { build() }
+
+    val testResults = File(
+      fixtureRoot,
+      "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.PreviewAccessibilityTests.xml"
+    ).readText()
+    assertThat(PREVIEW_TEST_NAME.findAll(testResults).map { it.groupValues[1] }.toList())
+      .containsExactly("Previews_Labeled,label0", "Previews_Labeled,label1", "Previews_SignIn")
+  }
+
+  @Test
   fun previewAnnotationConfigurationCache() {
     val fixtureRoot = File("src/test/projects/preview-annotation")
 
