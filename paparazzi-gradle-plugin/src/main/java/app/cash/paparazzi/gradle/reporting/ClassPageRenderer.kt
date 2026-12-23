@@ -9,11 +9,11 @@ import java.io.IOException
 
 internal class ClassPageRenderer(
   private val resultsProvider: TestResultsProvider,
-  diffRegistryFactory: () -> Map<Pair<String, String>, DiffImage>
+  diffRegistryFactory: () -> Map<Pair<String, String>, List<DiffImage>>
 ) : PageRenderer<ClassTestResults>() {
   private val codePanelRenderer = CodePanelRenderer()
   private val imagePanelRenderer = ImagePanelRenderer()
-  private val diffImages: Map<Pair<String, String>, DiffImage> = diffRegistryFactory.invoke()
+  private val diffImages: Map<Pair<String, String>, List<DiffImage>> = diffRegistryFactory.invoke()
 
   @Throws(IOException::class)
   override fun renderBreadcrumbs(htmlWriter: SimpleHtmlWriter) {
@@ -108,8 +108,10 @@ internal class ClassPageRenderer(
         .characters(test.displayName)
         .endElement()
       for (failure in test.failures) {
-        val diffImage = diffImages[results.name to test.name]
-        if (diffImage != null) {
+        val matchingDiffs = diffImages[results.name to test.name]
+          ?: diffImages[results.name to test.displayName]
+          ?: emptyList()
+        for (diffImage in matchingDiffs) {
           imagePanelRenderer.render(diffImage, htmlWriter)
         }
 

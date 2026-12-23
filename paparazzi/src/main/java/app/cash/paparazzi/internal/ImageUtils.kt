@@ -21,6 +21,7 @@ import app.cash.paparazzi.Differ.DiffResult.Different
 import app.cash.paparazzi.Differ.DiffResult.Identical
 import app.cash.paparazzi.Differ.DiffResult.Similar
 import app.cash.paparazzi.internal.apng.ApngWriter
+import app.cash.paparazzi.internal.verification.VerificationFailureReason
 import okio.Path.Companion.toPath
 import java.awt.AlphaComposite
 import java.awt.Color
@@ -57,7 +58,28 @@ internal object ImageUtils {
     failureDir: File,
     differ: Differ
   ) {
-    if (goldenImage.hasSamePixels(image)) return
+    val failure = verifyImageSimilar(
+      relativePath = relativePath,
+      goldenImage = goldenImage,
+      image = image,
+      maxPercentDifferent = maxPercentDifferent,
+      failureDir = failureDir,
+      differ = differ
+    ) ?: return
+    throw AssertionError(failure.message)
+  }
+
+  @Throws(IOException::class)
+  fun verifyImageSimilar(
+    relativePath: String,
+    goldenImage: BufferedImage,
+    image: BufferedImage,
+    maxPercentDifferent: Double,
+    failureDir: File,
+    differ: Differ,
+    missingReference: Boolean = false
+  ): ImageVerificationFailure? {
+    if (goldenImage.hasSamePixels(image)) return null
     val (deltaImage, percentDifference) = compareImages(goldenImage, image, differ)
 
     val goldenImageWidth = goldenImage.width
@@ -67,6 +89,7 @@ internal object ImageUtils {
     val imageHeight = image.height
 
     val imageName = getName(relativePath)
+    val sizeMismatch = abs(goldenImageWidth - imageWidth) >= 2 || abs(goldenImageHeight - imageHeight) >= 2
     var error = when {
       percentDifference > maxPercentDifferent -> "Images differ (by %f%%)".format(percentDifference)
       abs(goldenImageWidth - imageWidth) >= 2 ->
@@ -78,57 +101,68 @@ internal object ImageUtils {
       else -> null
     }
 
-    if (error != null) {
-      val deltaWidth = max(goldenImageWidth, imageWidth)
-      if (deltaWidth > 80) {
-        /**
-         * AWT uses native text rendering under the hood, making it extremely difficult to get
-         * consistent cross-platform label text rendering, due to antialiasing, etc. This can
-         * result in false negatives when comparing delta images.
-         *
-         * As a workaround, we instead use text images pre-rendered on MacOSX 14 with the default
-         * font=Dialog, size=12 and composite them into the delta image here.
-         *
-         * We use that original font's ascent to offset the labels, which is determined by running
-         * the following on MacOSX 14:
-         *
-         * ```
-         * val z = BufferedImage(1, 1, TYPE_INT_ARGB)
-         * val MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT = z.graphics.fontMetrics.ascent
-         * ```
-         */
-        val g = deltaImage.graphics
-        val yOffset = 20 - MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT
-        val myClassLoader = ImageUtils::class.java.classLoader!!
-        val expectedLabel = ImageIO.read(myClassLoader.getResourceAsStream("expected_label.png"))
-        g.drawImage(expectedLabel, 10, yOffset, null)
-        val actualLabel = ImageIO.read(myClassLoader.getResourceAsStream("actual_label.png"))
-        g.drawImage(actualLabel, goldenImageWidth + deltaWidth + 10, yOffset, null)
-      }
+    if (error == null) return null
 
-      val deltaOutput = File(failureDir, "delta-$imageName")
-      if (deltaOutput.exists()) {
-        val deleted = deltaOutput.delete()
-        if (!deleted) {
-          throw IllegalStateException("Unable to delete $deltaOutput")
-        }
-      }
-      ImageIO.write(deltaImage, "PNG", deltaOutput)
-      error += " - see details in file://" + deltaOutput.path + "\n"
-      val actualOutput = File(failureDir, getName(relativePath))
-      if (actualOutput.exists()) {
-        val deleted = actualOutput.delete()
-        if (!deleted) {
-          throw IllegalStateException("Unable to delete $actualOutput")
-        }
-      }
-      ApngWriter(actualOutput.path.toPath(), fps = -1).use { it.writeImage(image) }
-      error += "Thumbnail for current rendering stored at file://" + actualOutput.path
-      error += "\nRun the following command to accept the changes:\n"
-      error += "mv ${actualOutput.absolutePath} ${File(relativePath).absolutePath}"
-      println(error)
-      throw AssertionError(error)
+    val reason = when {
+      missingReference -> VerificationFailureReason.MISSING_REFERENCE
+      sizeMismatch && percentDifference <= maxPercentDifferent -> VerificationFailureReason.SIZE_MISMATCH
+      else -> VerificationFailureReason.IMAGE_DIFF
     }
+
+    val deltaWidth = max(goldenImageWidth, imageWidth)
+    if (deltaWidth > 80) {
+      /**
+       * AWT uses native text rendering under the hood, making it extremely difficult to get
+       * consistent cross-platform label text rendering, due to antialiasing, etc. This can
+       * result in false negatives when comparing delta images.
+       *
+       * As a workaround, we instead use text images pre-rendered on MacOSX 14 with the default
+       * font=Dialog, size=12 and composite them into the delta image here.
+       *
+       * We use that original font's ascent to offset the labels, which is determined by running
+       * the following on MacOSX 14:
+       *
+       * ```
+       * val z = BufferedImage(1, 1, TYPE_INT_ARGB)
+       * val MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT = z.graphics.fontMetrics.ascent
+       * ```
+       */
+      val g = deltaImage.graphics
+      val yOffset = 20 - MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT
+      val myClassLoader = ImageUtils::class.java.classLoader!!
+      val expectedLabel = ImageIO.read(myClassLoader.getResourceAsStream("expected_label.png"))
+      g.drawImage(expectedLabel, 10, yOffset, null)
+      val actualLabel = ImageIO.read(myClassLoader.getResourceAsStream("actual_label.png"))
+      g.drawImage(actualLabel, goldenImageWidth + deltaWidth + 10, yOffset, null)
+    }
+
+    val deltaOutput = File(failureDir, "delta-$imageName")
+    if (deltaOutput.exists()) {
+      val deleted = deltaOutput.delete()
+      if (!deleted) {
+        throw IllegalStateException("Unable to delete $deltaOutput")
+      }
+    }
+    ImageIO.write(deltaImage, "PNG", deltaOutput)
+    error += " - see details in file://" + deltaOutput.path + "\n"
+    val actualOutput = File(failureDir, getName(relativePath))
+    if (actualOutput.exists()) {
+      val deleted = actualOutput.delete()
+      if (!deleted) {
+        throw IllegalStateException("Unable to delete $actualOutput")
+      }
+    }
+    ApngWriter(actualOutput.path.toPath(), fps = -1).use { it.writeImage(image) }
+    error += "Thumbnail for current rendering stored at file://" + actualOutput.path
+    error += "\nRun the following command to accept the changes:\n"
+    error += "mv ${actualOutput.absolutePath} ${File(relativePath).absolutePath}"
+    println(error)
+    return ImageVerificationFailure(
+      reason = reason,
+      message = error,
+      deltaFile = deltaOutput,
+      actualFile = actualOutput
+    )
   }
 
   @Throws(IOException::class)
@@ -301,6 +335,13 @@ internal object ImageUtils {
     return relativePath.substring(relativePath.lastIndexOf(separatorChar) + 1)
   }
 }
+
+internal data class ImageVerificationFailure(
+  val reason: VerificationFailureReason,
+  val message: String,
+  val deltaFile: File,
+  val actualFile: File
+)
 
 private const val MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT: Int = 12
 

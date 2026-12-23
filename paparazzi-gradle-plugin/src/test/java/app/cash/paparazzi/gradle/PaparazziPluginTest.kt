@@ -1759,6 +1759,64 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun verifyFailureWritesManifest() {
+    val fixtureRoot = File("src/test/projects/verify-mode-failure")
+    File(fixtureRoot, "build").registerForDeletionOnExit()
+
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { buildAndFail() }
+
+    val failureDir = File(fixtureRoot, "build/paparazzi/failures/debug")
+    val snapshotFileName = "app.cash.paparazzi.plugin.test_VerifyTest_verify.png"
+    val sidecar = File(failureDir, "app.cash.paparazzi.plugin.test_VerifyTest_verify.verification.json")
+    assertThat(sidecar.exists()).isTrue()
+
+    val sidecarJson = sidecar.readText()
+    assertThat(sidecarJson).contains("\"package\": \"app.cash.paparazzi.plugin.test\"")
+    assertThat(sidecarJson).contains("\"className\": \"VerifyTest\"")
+    assertThat(sidecarJson).contains("\"methodName\": \"verify\"")
+    assertThat(sidecarJson).contains("\"failureReason\": \"image_diff\"")
+    assertThat(sidecarJson).contains("delta-$snapshotFileName")
+    assertThat(sidecarJson).contains(snapshotFileName)
+  }
+
+  @Test
+  fun snapshotReportUsesVerificationManifest() {
+    val fixtureRoot = File("src/test/projects/verify-failure-labeled-parameterized")
+    File(fixtureRoot, "build").registerForDeletionOnExit()
+    val testReportDir = File(fixtureRoot, "build/reports/tests/testDebugUnitTest/classes")
+    val snapshotFileName =
+      "app.cash.paparazzi.plugin.test_MyScreenshotTest_screenshot[LightMode]_on_track.png"
+
+    val result = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { buildAndFail() }
+
+    assertThat(result.task(":testDebugUnitTest")!!.outcome).isEqualTo(TaskOutcome.FAILED)
+
+    val failureDir = File(fixtureRoot, "build/paparazzi/failures/debug")
+    val sidecar = File(
+      failureDir,
+      "app.cash.paparazzi.plugin.test_MyScreenshotTest_screenshot[LightMode]_on_track.verification.json"
+    )
+    assertThat(sidecar.exists()).isTrue()
+    val sidecarJson = sidecar.readText()
+    assertThat(sidecarJson).contains("\"package\": \"app.cash.paparazzi.plugin.test\"")
+    assertThat(sidecarJson).contains("\"className\": \"MyScreenshotTest\"")
+    assertThat(sidecarJson).contains("\"methodName\": \"screenshot[LightMode]\"")
+    assertThat(sidecarJson).contains("\"name\": \"on_track\"")
+    assertThat(File(failureDir, "delta-$snapshotFileName").exists()).isTrue()
+    assertThat(File(failureDir, snapshotFileName).exists()).isTrue()
+    assertThat(File(failureDir, "verification-manifest.json").exists()).isTrue()
+
+    val htmlText = File(testReportDir, "app.cash.paparazzi.plugin.test.MyScreenshotTest.html").readText()
+    assertThat(htmlText).contains("<img")
+    assertThat(htmlText).contains("delta-$snapshotFileName")
+    assertThat(htmlText).contains("Failed tests")
+  }
+
+  @Test
   fun snapshotReport() {
     val fixtureRoot = File("src/test/projects/report-snapshots")
     val testReportDir = File(fixtureRoot, "build/reports/tests/testDebugUnitTest/classes")
