@@ -1,0 +1,34 @@
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.plugin.compose'
+  id 'com.google.devtools.ksp'
+}
+
+def paparazziVersion = providers.gradleProperty("paparazziVersion").get()
+
+android {
+  namespace = 'app.cash.paparazzi.plugin.test.library'
+  compileSdk = libs.versions.compileSdk.get() as int
+  defaultConfig {
+    minSdk = libs.versions.minSdk.get() as int
+  }
+  compileOptions {
+    sourceCompatibility = libs.versions.javaTarget.get()
+    targetCompatibility = libs.versions.javaTarget.get()
+  }
+  buildFeatures {
+    compose = true
+  }
+}
+
+ksp {
+  arg("app.cash.paparazzi.preview.namespace", android.namespace)
+}
+
+dependencies {
+  implementation "app.cash.paparazzi:paparazzi-annotations:$paparazziVersion"
+  implementation "app.cash.paparazzi:paparazzi-preview-runtime:$paparazziVersion"
+  ksp "app.cash.paparazzi:paparazzi-preview-processor:$paparazziVersion"
+  implementation libs.composeUi.material
+  implementation "androidx.compose.ui:ui-tooling-preview:${libs.versions.compose.get()}"
+}
