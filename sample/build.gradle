@@ -23,10 +23,6 @@ android {
   }
 }
 
-ksp {
-  arg("app.cash.paparazzi.preview.namespace", android.namespace)
-}
-
 // Disable unnecessary release build type
 androidComponents {
   beforeVariants(selector().withBuildType("release")) { enable = false }
@@ -42,11 +38,7 @@ dependencies {
   implementation 'com.airbnb.android:lottie:6.7.1'
 
   // TODO: wire via plugin
-  implementation projects.paparazziAnnotations
-  implementation projects.paparazziPreviewRuntime
-  ksp projects.paparazziPreviewProcessor
   lintChecks projects.paparazziPreviewLints
-  testImplementation projects.paparazziPreviewTestJunit
 
   testImplementation libs.testParameterInjector
 }

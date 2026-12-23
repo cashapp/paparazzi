@@ -44,6 +44,7 @@ def brokenProjects = [
   "missing-library-plugin", // intentionally does not import
   "missing-supported-plugins", // intentionally does not import
   "multiplatform-paparazzi-in-commontest", // intentionally throws on invalid configuration
+  "preview-annotation-missing-ksp", // intentionally throws without the KSP plugin
 ]
 def testProjectNames = []
 new File(rootDir, "paparazzi-gradle-plugin/src/test/projects").eachDir {
