@@ -154,10 +154,16 @@ internal class PaparazziPoet(
   private fun CodeBlock.Builder.addPreviewParameterData(previewParam: KSValueParameter) {
     val provider = previewParam.previewParamProvider()
     val isObject = provider.closestClassDeclaration()?.classKind == ClassKind.OBJECT
+    val limit = previewParam.previewParamLimit()
     addStatement("previewParameter = %L.PreviewParameterData(", PREVIEW_RUNTIME_PACKAGE_NAME)
     indent()
     addStatement("name = %S,", previewParam.name?.asString())
-    addStatement("values = %L%L.values,", provider.qualifiedName?.asString(), if (isObject) "" else "()")
+    addStatement(
+      "values = %L%L.values%L,",
+      provider.qualifiedName?.asString(),
+      if (isObject) "" else "()",
+      if (limit == Int.MAX_VALUE) "" else ".take(${limit.coerceAtLeast(0)})"
+    )
     unindent()
     addStatement("),")
   }
@@ -268,6 +274,11 @@ internal fun KSFunctionDeclaration.previewParam(): KSValueParameter? =
 private fun KSValueParameter.previewParamProvider() =
   (annotations.first { it.isPreviewParameter() }.arguments.first { it.name?.asString() == "provider" }.value as KSType)
     .declaration
+
+/** `@PreviewParameter(limit = ...)`: Android Studio renders at most this many provider values. */
+private fun KSValueParameter.previewParamLimit(): Int =
+  annotations.first { it.isPreviewParameter() }.arguments.firstOrNull { it.name?.asString() == "limit" }?.value as? Int
+    ?: Int.MAX_VALUE
 
 private fun KSFunctionDeclaration.previewWrapper(): PreviewWrapperModel? {
   val wrapperType = annotations.firstOrNull { it.isPreviewWrapper() }
