@@ -1705,7 +1705,7 @@ class PaparazziPluginTest {
     val fixtureRoot = File("src/test/projects/preview-processor")
 
     val result = gradleRunner
-      .withArguments("testDebugUnitTest", "-PpaparazziVersion=$VERSION", "--stacktrace")
+      .withArguments("testDebugUnitTest", "--stacktrace")
       .runFixture(fixtureRoot) { build() }
 
     assertThat(result.task(":kspDebugKotlin")).isNotNull()

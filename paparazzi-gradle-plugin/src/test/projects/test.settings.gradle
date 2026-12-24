@@ -1,7 +1,14 @@
+// Equivalent to the following: $rootDir/../../../../..
+def paparazziRootDir = rootDir.parentFile.parentFile.parentFile.parentFile.parentFile
+def paparazziProperties = new Properties()
+new File(paparazziRootDir, "gradle.properties").withInputStream { paparazziProperties.load(it) }
+
 dependencyResolutionManagement {
   versionCatalogs {
     libs {
       from(files("../../../../gradle/libs.versions.toml"))
+      // The version of the Paparazzi artifacts published to build/localMaven.
+      version("paparazzi", paparazziProperties.getProperty("VERSION_NAME"))
     }
   }
 
