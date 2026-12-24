@@ -130,6 +130,7 @@ public class PaparazziSdk @JvmOverloads constructor(
 
   private val logger = PaparazziLogger()
   private lateinit var sessionParams: SessionParams
+  private lateinit var currentSessionParamsBuilder: SessionParamsBuilder
   private lateinit var renderSession: RenderSessionImpl
   private lateinit var bridgeRenderSession: RenderSession
 
@@ -143,11 +144,18 @@ public class PaparazziSdk @JvmOverloads constructor(
     get() = RenderAction.getCurrentContext()
 
   public fun setup() {
-    if (!isInitialized) {
-      registerViewEditModeInterception()
+    synchronized(initializationLock) {
+      if (!isInitialized && !isSetupComplete) {
+        registerViewEditModeInterception()
 
-      LayoutlibPatch.install(ByteBuddyAgent.install())
-      InterceptorRegistrar.registerMethodInterceptors()
+        val instrumentation = ByteBuddyAgent.install()
+        // Installing the patch loads android.view.View, and its interceptor can't be applied to an
+        // already-loaded View.
+        InterceptorRegistrar.registerMethodInterceptors()
+        LayoutlibPatch.install(instrumentation)
+        LayoutlibPatch.verifyApplied()
+        isSetupComplete = true
+      }
     }
   }
 
@@ -155,12 +163,20 @@ public class PaparazziSdk @JvmOverloads constructor(
    * Creates the shared [Renderer] and [SessionParamsBuilder] exactly once, under
    * [initializationLock]. Concurrent first-time callers block until the winner finishes
    * `Renderer.prepare()` instead of racing a second layoutlib `Bridge` init. See #2547.
+   *
+   * The shared pair is only published after `Renderer.prepare()` succeeds, with [renderer]
+   * assigned last, so a failed init does not leave [isInitialized] true while
+   * [sessionParamsBuilder] is still uninitialized.
    */
-  internal fun initializeRendererOnce(layoutlibCallback: PaparazziCallback): SessionParamsBuilder {
+  internal fun initializeRendererOnce(
+    layoutlibCallback: () -> PaparazziCallback
+  ): SessionParamsBuilder {
     synchronized(initializationLock) {
       if (!isInitialized) {
-        renderer = Renderer(environment, layoutlibCallback, logger)
-        sessionParamsBuilder = renderer.prepare()
+        val newRenderer = Renderer(environment, layoutlibCallback(), logger)
+        val newSessionParamsBuilder = newRenderer.prepare()
+        sessionParamsBuilder = newSessionParamsBuilder
+        renderer = newRenderer
       }
       return sessionParamsBuilder
     }
@@ -169,14 +185,18 @@ public class PaparazziSdk @JvmOverloads constructor(
   public fun prepare() {
     RenderSizingState.reset()
 
-    val layoutlibCallback =
-      PaparazziCallback(logger, environment.packageName, environment.resourcePackageNames)
-    layoutlibCallback.initResources()
-
-    sessionParamsBuilder = initializeRendererOnce(layoutlibCallback)
+    val baseSessionParamsBuilder = initializeRendererOnce {
+      // Later sessions copy sessionParamsBuilder, which keeps this callback.
+      val layoutlibCallback =
+        PaparazziCallback(logger, environment.packageName, environment.resourcePackageNames)
+      layoutlibCallback.initResources()
+      layoutlibCallback
+    }
     forcePlatformSdkVersion(environment.compileSdkVersion)
 
-    sessionParamsBuilder = sessionParamsBuilder
+    // Keep the per-instance copy off the shared companion property so overlapping prepare()
+    // calls cannot observe each other's deviceConfig/theme/renderingMode.
+    currentSessionParamsBuilder = baseSessionParamsBuilder
       .copy(
         layoutPullParser = LayoutPullParser.createFromString(contentRoot(renderingMode)),
         deviceConfig = deviceConfig.updateIfAccessibilityTest(),
@@ -187,7 +207,7 @@ public class PaparazziSdk @JvmOverloads constructor(
       )
       .withTheme(theme)
 
-    sessionParams = sessionParamsBuilder.build()
+    sessionParams = currentSessionParamsBuilder.build()
     renderSession = createRenderSession(sessionParams)
     renderSession.init(sessionParams.timeout)
     Bitmap.setDefaultDensity(DisplayMetrics.DENSITY_DEVICE_STABLE)
@@ -198,8 +218,6 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
 
     bridgeRenderSession = createBridgeSession(renderSession, renderSession.inflate())
-    // inflate() has now loaded every class the patch targets.
-    LayoutlibPatch.verifyApplied()
     // inflate() runs a real ViewRootImpl traversal, which instantiates the AnimationHandler
     // before any test code runs. Keep the "no handler outside a snapshot" invariant.
     AnimationHandler.sAnimatorHandler.set(null)
@@ -255,27 +273,27 @@ public class PaparazziSdk @JvmOverloads constructor(
     bridgeRenderSession.dispose()
     Looper_Accessor.cleanupThread()
 
-    sessionParamsBuilder = sessionParamsBuilder
+    currentSessionParamsBuilder = currentSessionParamsBuilder
       .copy(
         // Required to reset underlying parser stream
         layoutPullParser = LayoutPullParser.createFromString(contentRoot(renderingMode ?: this.renderingMode))
       )
 
     if (deviceConfig != null) {
-      sessionParamsBuilder = sessionParamsBuilder.copy(
+      currentSessionParamsBuilder = currentSessionParamsBuilder.copy(
         deviceConfig = deviceConfig.updateIfAccessibilityTest()
       )
     }
 
     if (theme != null) {
-      sessionParamsBuilder = sessionParamsBuilder.withTheme(theme)
+      currentSessionParamsBuilder = currentSessionParamsBuilder.withTheme(theme)
     }
 
     if (renderingMode != null) {
-      sessionParamsBuilder = sessionParamsBuilder.copy(renderingMode = renderingMode)
+      currentSessionParamsBuilder = currentSessionParamsBuilder.copy(renderingMode = renderingMode)
     }
 
-    sessionParams = sessionParamsBuilder.build()
+    sessionParams = currentSessionParamsBuilder.build()
     renderSession = createRenderSession(sessionParams)
     renderSession.init(sessionParams.timeout)
     Bitmap.setDefaultDensity(DisplayMetrics.DENSITY_DEVICE_STABLE)
@@ -314,7 +332,7 @@ public class PaparazziSdk @JvmOverloads constructor(
 
     try {
       AnimationHandler.getInstance().setProvider(SingleDispatchFrameCallbackProvider)
-      withTime(0L) {
+      withTime(0L, tickVsync = false) {
         // Initialize the choreographer at time=0.
       }
 
@@ -394,7 +412,7 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
         }
 
-        val image = bridgeRenderSession.image
+        val image = bridgeRenderSession.readLogicalImage()
         if (validateAccessibility) {
           require(renderExtensions.isEmpty()) {
             "Running accessibility validation and render extensions simultaneously is not supported."
@@ -428,7 +446,15 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
   }
 
-  private fun withTime(timeNanos: Long, block: () -> Unit) {
+  /**
+   * Since layoutlib 17.0.3 `image` is the pooled buffer backing the frame, padded to the next
+   * multiple of 128 in each dimension, and `recyclableImage` is the only route to the logical
+   * sub-image. It also transfers ownership of the buffer, so copy before closing.
+   */
+  private fun RenderSession.readLogicalImage(): BufferedImage =
+    checkNotNull(recyclableImage) { "Render session produced no image" }.use { it.copy }
+
+  private fun withTime(timeNanos: Long, tickVsync: Boolean = true, block: () -> Unit) {
     val frameNanos = timeNanos
 
     // Execute the block at the requested time.
@@ -444,11 +470,19 @@ public class PaparazziSdk @JvmOverloads constructor(
       /**
        * The choreographer needs to be manually ticked in order for the frame time to become visible to the native layer
        * which is necessary in order for ripples to work is compose, as well as view animation classes.
-       *
-       * After frame is run, we have to reset sChoreographerTime since [com.android.layoutlib.bridge.SessionInteractiveData.getNanosTime]
-       * uses sChoreographerTime to calculate nanoTime via [System_Delegate.nanoTime].
        */
-      Choreographer_Delegate.doFrame(currentTimeNanos)
+      if (tickVsync) {
+        // HWUI paces render-thread animations off this value, so the caller's own interval has
+        // to reach it. Between snapshots the frame time restarts and supplies none.
+        val elapsed = (currentTimeNanos - lastFrameTimeNanos).takeIf { it > 0L }
+        lastFrameTimeNanos = currentTimeNanos
+        vsyncNanos += elapsed ?: VSYNC_INTERVAL_NANOS
+      }
+      Choreographer_Delegate.doFrame(vsyncNanos)
+      // `doFrame` publishes its argument into `sChoreographerTime`, which
+      // [com.android.layoutlib.bridge.SessionInteractiveData.getNanosTime] folds into the clock
+      // [System_Delegate.nanoTime] reports.
+      Choreographer_Delegate.sChoreographerTime = currentTimeNanos
 
       return block()
     } catch (e: Throwable) {
@@ -672,18 +706,27 @@ public class PaparazziSdk @JvmOverloads constructor(
       Choreographer.getInstance().postFrameCallbackDelayed(callback, 1L)
     }
 
-    override fun postCommitCallback(runnable: Runnable) {
-      Choreographer.getInstance().postCallback(Choreographer.CALLBACK_COMMIT, runnable, null)
-    }
-
-    override fun getFrameTime(): Long = Choreographer.getInstance().frameTime
-
     override fun getFrameDelay(): Long = 1L
 
     override fun setFrameDelay(delay: Long) = Unit
   }
 
   internal companion object {
+    /**
+     * The vsync handed to `Choreographer#doFrame`, which has to keep advancing: since layoutlib
+     * 17.0.1 `LayoutlibRenderer#getBuffer` acquires a new image per frame, and HWUI produces none
+     * for a vsync that has not moved. Paparazzi's simulated clock does not advance on its own.
+     *
+     * Process-wide because `Choreographer` is: it keeps `mLastFrameTimeNanos` across sessions and
+     * drops a frame whose time regresses, so a per-[PaparazziSdk] counter would be rewinding it.
+     */
+    private var vsyncNanos = 0L
+
+    private var lastFrameTimeNanos = 0L
+
+    /** Assumed where the frame time supplies no interval of its own. */
+    private const val VSYNC_INTERVAL_NANOS = 16_666_667L
+
     internal lateinit var renderer: Renderer
     internal val isInitialized get() = ::renderer.isInitialized
 
@@ -697,6 +740,9 @@ public class PaparazziSdk @JvmOverloads constructor(
      * the other thread with `UninitializedPropertyAccessException`. See #2547.
      */
     internal val initializationLock = Any()
+
+    /** Guarded by [initializationLock]; set once [setup] has installed the layoutlib patch. */
+    private var isSetupComplete = false
 
     private val MAIN_DISPATCHER by lazy {
       Handler.getMain().asCoroutineDispatcher("Paparazzi-Main")

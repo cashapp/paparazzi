@@ -21,8 +21,8 @@ import app.cash.paparazzi.internal.SessionParamsBuilder
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
@@ -129,7 +129,7 @@ class PaparazziSdkConcurrentInitTest {
       assertThat(insideLock.await(20, TimeUnit.SECONDS)).isTrue()
 
       val caller = callerExecutor.submit<SessionParamsBuilder> {
-        sdk.initializeRendererOnce(callback)
+        sdk.initializeRendererOnce { callback }
       }
 
       // The second caller cannot finish while the lock is held. If initializeRendererOnce
