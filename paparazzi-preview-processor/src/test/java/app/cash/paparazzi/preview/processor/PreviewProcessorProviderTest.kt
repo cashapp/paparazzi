@@ -205,6 +205,40 @@ class PreviewProcessorProviderTest {
   }
 
   @Test
+  fun previewParameterLimit() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import androidx.compose.ui.tooling.preview.PreviewParameter
+        import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview
+        @Composable
+        fun LimitedPreview(
+          @PreviewParameter(ClassProvider::class, limit = 2) count: Int,
+        ) = Unit
+
+        class ClassProvider : PreviewParameterProvider<Int> {
+          override val values: Sequence<Int> = sequenceOf(1, 2, 3)
+        }
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    assertThat(previewsFile("SamplePreview").readText())
+      .contains("values = test.ClassProvider().values.take(2),")
+  }
+
+  @Test
   fun multiplePreviews() {
     val compilation = prepareCompilation(
       SourceFile.kotlin(
