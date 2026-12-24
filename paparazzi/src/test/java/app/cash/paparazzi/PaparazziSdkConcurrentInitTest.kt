@@ -21,9 +21,6 @@ import app.cash.paparazzi.internal.SessionParamsBuilder
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -81,8 +78,7 @@ class PaparazziSdkConcurrentInitTest {
    * caller on a *different* thread must block instead of barreling through an unlocked
    * `!isInitialized` check. The production method must serialize on exactly this lock: the
    * first thread grabs the lock via a scaffold that mimics the synchronized body, and the
-   * second thread (on its own executor, so pool serialization cannot mask the result) calls
-   * the production `initializeRendererOnce`. If the production method did not synchronize on
+   * second thread calls the production `initializeRendererOnce`. If the production method did not synchronize on
    * the same lock, the second call would complete before the first thread released.
    */
   @Test
@@ -116,48 +112,55 @@ class PaparazziSdkConcurrentInitTest {
 
     val insideLock = CountDownLatch(1)
     val releaseLock = CountDownLatch(1)
-    val holderExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    val callerExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    var builder: SessionParamsBuilder? = null
+    var callerFailure: Throwable? = null
     try {
-      val holder: Future<*> = holderExecutor.submit {
+      val holder = Thread {
         synchronized(PaparazziSdk.initializationLock) {
           insideLock.countDown()
           // Hold the initialization lock as a slow Renderer.prepare() would.
           assertThat(releaseLock.await(20, TimeUnit.SECONDS)).isTrue()
         }
       }
+      holder.start()
       assertThat(insideLock.await(20, TimeUnit.SECONDS)).isTrue()
 
-      val caller = callerExecutor.submit<SessionParamsBuilder> {
-        sdk.initializeRendererOnce { callback }
+      val caller = Thread {
+        try {
+          builder = sdk.initializeRendererOnce { callback }
+        } catch (failure: Throwable) {
+          callerFailure = failure
+        }
       }
+      caller.start()
 
       // The second caller cannot finish while the lock is held. If initializeRendererOnce
       // were unsynchronized (the pre-fix code), this would complete immediately.
       assertThat(isDoneWithin(caller, 300, TimeUnit.MILLISECONDS)).isFalse()
 
       releaseLock.countDown()
-      holder.get(20, TimeUnit.SECONDS)
+      holder.join(TimeUnit.SECONDS.toMillis(20))
+      caller.join(TimeUnit.SECONDS.toMillis(20))
+      assertThat(holder.isAlive).isFalse()
+      assertThat(caller.isAlive).isFalse()
+      assertThat(callerFailure).isNull()
       // After release, the caller completes and observes fully-initialized state.
-      val builder = caller.get(20, TimeUnit.SECONDS)
       assertThat(builder).isSameInstanceAs(PaparazziSdk.sessionParamsBuilder)
     } finally {
       releaseLock.countDown()
-      holderExecutor.shutdownNow()
-      callerExecutor.shutdownNow()
     }
   }
 
   private fun isDoneWithin(
-    future: Future<*>,
+    thread: Thread,
     timeout: Long,
     unit: TimeUnit
   ): Boolean {
     val deadline = System.nanoTime() + unit.toNanos(timeout)
     while (System.nanoTime() < deadline) {
-      if (future.isDone) return true
+      if (!thread.isAlive) return true
       Thread.sleep(10)
     }
-    return future.isDone
+    return !thread.isAlive
   }
 }
