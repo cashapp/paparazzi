@@ -2,6 +2,7 @@ package app.cash.paparazzi.preview.processor
 
 import com.google.devtools.ksp.closestClassDeclaration
 import com.google.devtools.ksp.getVisibility
+import com.google.devtools.ksp.isDefault
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotation
@@ -162,7 +163,7 @@ internal class PaparazziPoet(
       "values = %L%L.values%L,",
       provider.qualifiedName?.asString(),
       if (isObject) "" else "()",
-      if (limit == Int.MAX_VALUE) "" else ".take(${limit.coerceAtLeast(0)})"
+      if (limit == null) "" else ".take(${limit.coerceAtLeast(0)})"
     )
     unindent()
     addStatement("),")
@@ -275,10 +276,12 @@ private fun KSValueParameter.previewParamProvider() =
   (annotations.first { it.isPreviewParameter() }.arguments.first { it.name?.asString() == "provider" }.value as KSType)
     .declaration
 
-/** `@PreviewParameter(limit = ...)`: Android Studio renders at most this many provider values. */
-private fun KSValueParameter.previewParamLimit(): Int =
-  annotations.first { it.isPreviewParameter() }.arguments.firstOrNull { it.name?.asString() == "limit" }?.value as? Int
-    ?: Int.MAX_VALUE
+/** `@PreviewParameter(limit = ...)`: Android Studio renders at most this many provider values. Null if not set. */
+private fun KSValueParameter.previewParamLimit(): Int? =
+  annotations.first { it.isPreviewParameter() }.arguments
+    .firstOrNull { it.name?.asString() == "limit" }
+    ?.takeUnless { it.isDefault() }
+    ?.value as? Int
 
 private fun KSFunctionDeclaration.previewWrapper(): PreviewWrapperModel? {
   val wrapperType = annotations.firstOrNull { it.isPreviewWrapper() }
