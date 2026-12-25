@@ -351,33 +351,24 @@ public class PaparazziSdk @JvmOverloads constructor(
       for (frame in 0 until frameCount) {
         val nowNanos = (startNanos + (frame * 1_000_000_000.0 / fps)).toLong()
 
-        // If we have pendingTasks run recomposer to ensure we get the correct frame.
-        var hasPendingWork = false
-        withTime(nowNanos) {
-          resetExpandBaseline()
-          val result = renderSession.render(true)
-          if (result.status == ERROR_UNKNOWN) {
-            throw result.exception
-          }
-          if (hasComposeRuntime && recomposer != null) {
-            // If we have pending tasks, we need to trigger it within the context of the first frame.
-            if (frame == 0 && (recomposer as Recomposer).hasPendingWork) {
-              hasPendingWork = true
-            }
-          }
-        }
+        renderAt(nowNanos)
 
-        if (hasPendingWork) {
-          withTime(nowNanos) {
-            resetExpandBaseline()
-            val result = renderSession.render(true)
-            if (result.status == ERROR_UNKNOWN) {
-              throw result.exception
-            }
-          }
-
+        if (frame == 0 && hasComposeRuntime && recomposer != null) {
           val recomposerInstance = recomposer as Recomposer
-          if (recomposerInstance.hasPendingWork) {
+          // Effects launched by a pass only run at the start of the next one, so the first frame needs
+          // more passes until one applies no changes. hasPendingWork alone can't tell us that: it
+          // ignores launched effects, and stays true for as long as an infinite animation runs.
+          var changeCount = 0L
+          var needsPass = recomposerInstance.hasPendingWork || recomposerInstance.changeCount != changeCount
+          var passes = 0
+          while (needsPass && passes < MAX_SETTLE_PASSES) {
+            changeCount = recomposerInstance.changeCount
+            renderAt(nowNanos)
+            needsPass = recomposerInstance.changeCount != changeCount
+            passes++
+          }
+
+          if (passes > 0 && recomposerInstance.hasPendingWork) {
             logger.warning(
               "Pending work detected. This may cause unexpected results in your generated snapshots. ${recomposerInstance.changeCount}"
             )
@@ -425,6 +416,16 @@ public class PaparazziSdk @JvmOverloads constructor(
    */
   private fun RenderSession.readLogicalImage(): BufferedImage =
     checkNotNull(recyclableImage) { "Render session produced no image" }.use { it.copy }
+
+  private fun renderAt(timeNanos: Long) {
+    withTime(timeNanos) {
+      resetExpandBaseline()
+      val result = renderSession.render(true)
+      if (result.status == ERROR_UNKNOWN) {
+        throw result.exception
+      }
+    }
+  }
 
   private fun withTime(timeNanos: Long, tickVsync: Boolean = true, block: () -> Unit) {
     val frameNanos = timeNanos
@@ -684,6 +685,9 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   internal companion object {
+    /** Bounds the extra passes for content that changes on every pass and so never settles. */
+    private const val MAX_SETTLE_PASSES = 5
+
     /**
      * The vsync handed to `Choreographer#doFrame`, which has to keep advancing: since layoutlib
      * 17.0.1 `LayoutlibRenderer#getBuffer` acquires a new image per frame, and HWUI produces none
