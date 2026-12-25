@@ -4,4 +4,8 @@ apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 dependencies {
   compileOnly libs.compose.runtime
+
+  testImplementation libs.compose.runtime
+  testImplementation libs.junit
+  testImplementation libs.truth
 }

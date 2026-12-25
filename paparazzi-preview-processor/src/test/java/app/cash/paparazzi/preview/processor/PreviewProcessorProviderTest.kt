@@ -21,8 +21,9 @@ class PreviewProcessorProviderTest {
     get() = temporaryFolder.root.resolve("debug/ksp/sources")
   private val variantFile: File
     get() = kspRoot.resolve("resources/$TEST_NAMESPACE/paparazziVariant.txt")
-  private val previewsFile: File
-    get() = kspRoot.resolve("kotlin/$TEST_NAMESPACE/PaparazziPreviews.kt")
+
+  private fun previewsFile(sourceFileKey: String): File =
+    kspRoot.resolve("kotlin/$TEST_NAMESPACE/${sourceFileKey}PaparazziPreviews.kt")
 
   @Test
   fun noAnnotatedPreviews() {
@@ -74,15 +75,18 @@ class PreviewProcessorProviderTest {
     assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
     // Assertion for variant has "sources" as we can't specify the variant name in testing KSP
     assertThat(variantFile.readText()).isEqualTo("sources")
-    assertThat(previewsFile.readText())
+    assertThat(previewsFile("SamplePreview").readText())
       .isEqualTo(
         """
         package test
 
-        internal val paparazziPreviews = listOf<app.cash.paparazzi.preview.runtime.PaparazziPreviewData>(
-          app.cash.paparazzi.preview.runtime.PaparazziPreviewData(
+        internal val samplePreviewPaparazziPreviews = listOf<app.cash.paparazzi.preview.runtime.PaparazziPreviewData>(
+          app.cash.paparazzi.preview.runtime.PaparazziPreviewData.Default(
             snapshotName = "SamplePreview_SamplePreview",
             composable = { test.SamplePreview() },
+            preview = app.cash.paparazzi.preview.runtime.PreviewData(
+            ),
+            previewWrapper = { it() },
           ),
         )
         """.trimIndent()
@@ -112,7 +116,7 @@ class PreviewProcessorProviderTest {
 
     assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.COMPILATION_ERROR)
     assertThat(result.messages)
-      .contains("e: [ksp] test.SamplePreview is private. Make it internal or public to generate a snapshot.")
+      .contains("test.SamplePreview is private. Make it internal or public to generate a snapshot.")
   }
 
   @Test
@@ -132,21 +136,61 @@ class PreviewProcessorProviderTest {
         @Paparazzi
         @Preview
         @Composable
-        fun SamplePreview(
-          @PreviewParameter(SamplePreviewParameter::class) text: String,
+        fun ObjectProviderPreview(
+          @PreviewParameter(ObjectProvider::class) text: String,
         ) = Unit
 
-        object SamplePreviewParameter: PreviewParameterProvider<String> {
-          override val values: Sequence<String> = sequenceOf("test")
+        @Paparazzi
+        @Preview
+        @Composable
+        fun ClassProviderPreview(
+          @PreviewParameter(ClassProvider::class) count: Int,
+        ) = Unit
+
+        object ObjectProvider : PreviewParameterProvider<String> {
+          override val values: Sequence<String> = sequenceOf("a", "b")
         }
-        """
+
+        class ClassProvider : PreviewParameterProvider<Int> {
+          override val values: Sequence<Int> = sequenceOf(1, 2, 3)
+        }
+        """.trimIndent()
       )
     )
     val result = compilation.compile()
 
-    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.COMPILATION_ERROR)
-    assertThat(result.messages)
-      .contains("e: [ksp] test.SamplePreview preview uses @PreviewParameters which aren't currently supported.")
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    assertThat(previewsFile("SamplePreview").readText())
+      .isEqualTo(
+        """
+        package test
+
+        internal val samplePreviewPaparazziPreviews = listOf<app.cash.paparazzi.preview.runtime.PaparazziPreviewData>(
+          app.cash.paparazzi.preview.runtime.PaparazziPreviewData.Provider(
+            snapshotName = "SamplePreview_ObjectProviderPreview",
+            composable = { test.ObjectProviderPreview(it) },
+            previewParameter = app.cash.paparazzi.preview.runtime.PreviewParameterData(
+              name = "text",
+              values = test.ObjectProvider.values,
+            ),
+            preview = app.cash.paparazzi.preview.runtime.PreviewData(
+            ),
+            previewWrapper = { it() },
+          ),
+          app.cash.paparazzi.preview.runtime.PaparazziPreviewData.Provider(
+            snapshotName = "SamplePreview_ClassProviderPreview",
+            composable = { test.ClassProviderPreview(it) },
+            previewParameter = app.cash.paparazzi.preview.runtime.PreviewParameterData(
+              name = "count",
+              values = test.ClassProvider().values,
+            ),
+            preview = app.cash.paparazzi.preview.runtime.PreviewData(
+            ),
+            previewWrapper = { it() },
+          ),
+        )
+        """.trimIndent()
+      )
   }
 
   @Test
@@ -176,23 +220,231 @@ class PreviewProcessorProviderTest {
     val result = compilation.compile()
 
     assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
-    assertThat(previewsFile.readText())
+    assertThat(previewsFile("SamplePreview").readText())
       .isEqualTo(
         """
         package test
 
-        internal val paparazziPreviews = listOf<app.cash.paparazzi.preview.runtime.PaparazziPreviewData>(
-          app.cash.paparazzi.preview.runtime.PaparazziPreviewData(
+        internal val samplePreviewPaparazziPreviews = listOf<app.cash.paparazzi.preview.runtime.PaparazziPreviewData>(
+          app.cash.paparazzi.preview.runtime.PaparazziPreviewData.Default(
             snapshotName = "SamplePreview_SamplePreview",
             composable = { test.SamplePreview() },
+            preview = app.cash.paparazzi.preview.runtime.PreviewData(
+            ),
+            previewWrapper = { it() },
           ),
-          app.cash.paparazzi.preview.runtime.PaparazziPreviewData(
+          app.cash.paparazzi.preview.runtime.PaparazziPreviewData.Default(
             snapshotName = "SamplePreview_SamplePreview",
             composable = { test.SamplePreview() },
+            preview = app.cash.paparazzi.preview.runtime.PreviewData(
+              device = "id:pixel_4",
+              uiMode = 32,
+            ),
+            previewWrapper = { it() },
           ),
         )
         """.trimIndent()
       )
+  }
+
+  @Test
+  fun previewConfiguration() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview(
+          fontScale = 1.5f,
+          device = "id:pixel_6",
+          widthDp = 320,
+          heightDp = 640,
+          uiMode = 0x21,
+          locale = "ar",
+          showBackground = true,
+          backgroundColor = 0xFFFF0000
+        )
+        // Ignored, matching Android Studio: backgroundColor needs showBackground.
+        @Preview(backgroundColor = 0xFF00FF00)
+        @Composable
+        fun SamplePreview() = Unit
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    val previews = previewsFile("SamplePreview").readText()
+    assertThat(previews).contains(
+      """
+      |    preview = app.cash.paparazzi.preview.runtime.PreviewData(
+      |      fontScale = 1.5f,
+      |      device = "id:pixel_6",
+      |      widthDp = 320,
+      |      heightDp = 640,
+      |      uiMode = 33,
+      |      locale = "ar",
+      |      backgroundColor = "ffff0000",
+      |    ),
+      """.trimMargin()
+    )
+    assertThat(previews).doesNotContain("ff00ff00")
+  }
+
+  @Test
+  fun multiPreviewAnnotation() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Preview(name = "Light", uiMode = 0x10)
+        @Preview(name = "Dark", uiMode = 0x20)
+        annotation class LightDarkPreviews
+
+        @Paparazzi
+        @LightDarkPreviews
+        @Composable
+        fun SamplePreview() = Unit
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    val previews = previewsFile("SamplePreview").readText()
+    assertThat(previews).contains("uiMode = 16,")
+    assertThat(previews).contains("uiMode = 32,")
+  }
+
+  @Test
+  fun previewWrapper() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import androidx.compose.ui.tooling.preview.PreviewWrapper
+        import androidx.compose.ui.tooling.preview.PreviewWrapperProvider
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        class ClassWrapper : PreviewWrapperProvider {
+          @Composable
+          override fun Wrap(content: @Composable () -> Unit) = content()
+        }
+
+        object ObjectWrapper : PreviewWrapperProvider {
+          @Composable
+          override fun Wrap(content: @Composable () -> Unit) = content()
+        }
+
+        @Paparazzi
+        @Preview
+        @PreviewWrapper(ClassWrapper::class)
+        @Composable
+        fun ClassWrapped() = Unit
+
+        @Paparazzi
+        @Preview
+        @PreviewWrapper(ObjectWrapper::class)
+        @Composable
+        fun ObjectWrapped() = Unit
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    val previews = previewsFile("SamplePreview").readText()
+    assertThat(previews).contains("previewWrapper = { content -> test.ClassWrapper().Wrap(content) },")
+    assertThat(previews).contains("previewWrapper = { content -> test.ObjectWrapper.Wrap(content) },")
+  }
+
+  @Test
+  fun readableFunctionName() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "SamplePreview.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview
+        @Composable
+        fun `Sample preview`() = Unit
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    assertThat(previewsFile("SamplePreview").readText())
+      .contains("composable = { test.`Sample preview`() },")
+  }
+
+  @Test
+  fun oneFilePerSourceFile() {
+    val compilation = prepareCompilation(
+      SourceFile.kotlin(
+        "Buttons.kt",
+        """
+        package test
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview
+        @Composable
+        fun ButtonPreview() = Unit
+        """.trimIndent()
+      ),
+      SourceFile.kotlin(
+        "feature/Buttons.kt",
+        """
+        package test.feature
+
+        import androidx.compose.runtime.Composable
+        import androidx.compose.ui.tooling.preview.Preview
+        import app.cash.paparazzi.annotations.Paparazzi
+
+        @Paparazzi
+        @Preview
+        @Composable
+        fun FeatureButtonPreview() = Unit
+        """.trimIndent()
+      )
+    )
+    val result = compilation.compile()
+
+    assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
+    assertThat(previewsFile("Buttons").readText())
+      .contains("internal val buttonsPaparazziPreviews")
+    assertThat(previewsFile("Buttons").readText())
+      .contains("snapshotName = \"Buttons_ButtonPreview\",")
+    assertThat(previewsFile("feature_Buttons").readText())
+      .contains("internal val feature_ButtonsPaparazziPreviews")
+    assertThat(previewsFile("feature_Buttons").readText())
+      .contains("snapshotName = \"feature_Buttons_FeatureButtonPreview\",")
   }
 
   private fun prepareCompilation(vararg sourceFiles: SourceFile): KotlinCompilation =
@@ -280,6 +532,24 @@ class PreviewProcessorProviderTest {
               val limit: Int = Int.MAX_VALUE
           )
           """.trimIndent()
+        ),
+        SourceFile.kotlin(
+          "PreviewWrapper.kt",
+          """
+          package androidx.compose.ui.tooling.preview
+
+          import androidx.compose.runtime.Composable
+          import kotlin.reflect.KClass
+
+          interface PreviewWrapperProvider {
+              @Composable
+              fun Wrap(content: @Composable () -> Unit)
+          }
+
+          @Retention(AnnotationRetention.BINARY)
+          @Target(AnnotationTarget.FUNCTION, AnnotationTarget.ANNOTATION_CLASS)
+          annotation class PreviewWrapper(val wrapper: KClass<out PreviewWrapperProvider>)
+          """.trimIndent()
         )
       )
 
@@ -294,18 +564,9 @@ class PreviewProcessorProviderTest {
         """.trimIndent()
       )
 
-    private val PAPARAZZI_PREVIEW_DATA_RUNTIME_SOURCE = SourceFile.kotlin(
-      "PaparazziPreviewData.kt",
-      """
-        package app.cash.paparazzi.preview.runtime
-
-        import androidx.compose.runtime.Composable
-
-        data class PaparazziPreviewData(
-          val snapshotName: String,
-          val composable: @Composable () -> Unit
-        )
-      """.trimIndent()
-    )
+    // Read as text: KSP rejects source paths on a different drive than its output on Windows.
+    private val PAPARAZZI_PREVIEW_DATA_RUNTIME_SOURCE = File(
+      "../paparazzi-preview-runtime/src/main/java/app/cash/paparazzi/preview/runtime/PaparazziPreviewData.kt"
+    ).let { SourceFile.kotlin(it.name, it.readText()) }
   }
 }

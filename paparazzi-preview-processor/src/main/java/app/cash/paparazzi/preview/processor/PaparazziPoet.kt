@@ -1,9 +1,12 @@
 package app.cash.paparazzi.preview.processor
 
+import com.google.devtools.ksp.closestClassDeclaration
 import com.google.devtools.ksp.getVisibility
 import com.google.devtools.ksp.processing.KSPLogger
+import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSValueParameter
 import com.google.devtools.ksp.symbol.Visibility
 import com.squareup.kotlinpoet.CodeBlock
@@ -14,48 +17,50 @@ internal class PaparazziPoet(
   private val logger: KSPLogger,
   private val namespace: String
 ) {
-  fun buildFiles(functions: Sequence<KSFunctionDeclaration>, isTest: Boolean) =
+  fun buildFiles(functions: List<KSFunctionDeclaration>, isTest: Boolean): List<FileSpec> =
     if (isTest) {
       emptyList()
+    } else if (functions.isEmpty()) {
+      logger.info("No functions found with @Paparazzi annotation.")
+      emptyList()
     } else {
-      if (functions.count() == 0) {
-        logger.info("No functions found with @Paparazzi annotation.")
-        emptyList()
-      } else {
-        listOf(
+      // One file (and one list property) per source file keeps every list initializer small,
+      // well under the JVM's 64 KB method size limit, however many previews a module declares.
+      functions
+        .groupBy { it.sourceFileKey() }
+        .toSortedMap()
+        .map { (sourceFileKey, fileFunctions) ->
           buildAnnotationsFile(
-            fileName = "PaparazziPreviews",
-            propertyName = "paparazziPreviews",
-            functions = functions
+            fileName = "${sourceFileKey.toIdentifier()}$GENERATED_SUFFIX",
+            propertyName = "${sourceFileKey.toIdentifier().replaceFirstChar { it.lowercase() }}$GENERATED_SUFFIX",
+            functions = fileFunctions
           )
-        )
-      }
+        }
     }
 
-  @Suppress("SameParameterValue")
-  private fun buildAnnotationsFile(fileName: String, propertyName: String, functions: Sequence<KSFunctionDeclaration>) =
+  private fun buildAnnotationsFile(fileName: String, propertyName: String, functions: List<KSFunctionDeclaration>) =
     FileSpec.scriptBuilder(fileName, namespace)
       .addCode(
         buildCodeBlock {
           addStatement("internal val %L = listOf<%L.PaparazziPreviewData>(", propertyName, PREVIEW_RUNTIME_PACKAGE_NAME)
           indent()
 
-          functions.process { func, previewParam ->
-            val snapshotName = func.snapshotName(namespace)
+          functions.forEach { func ->
             val qualifiedName = func.qualifiedName?.asString()
-            when {
-              func.getVisibility() == Visibility.PRIVATE -> {
-                logger.error("$qualifiedName is private. Make it internal or public to generate a snapshot.")
-              }
+            if (func.getVisibility() == Visibility.PRIVATE) {
+              logger.error("$qualifiedName is private. Make it internal or public to generate a snapshot.", func)
+              return@forEach
+            }
 
-              previewParam != null -> {
-                logger.error("$qualifiedName preview uses @PreviewParameters which aren't currently supported.")
+            val snapshotName = func.snapshotName(namespace)
+            val previewParam = func.previewParam()
+            val previewWrapper = func.previewWrapper()
+            func.findDistinctPreviews().forEach { preview ->
+              if (previewParam != null) {
+                addProvider(func, snapshotName, preview, previewParam, previewWrapper)
+              } else {
+                addDefault(func, snapshotName, preview, previewWrapper)
               }
-
-              else -> addDefault(
-                function = func,
-                snapshotName = snapshotName
-              )
             }
           }
 
@@ -65,24 +70,77 @@ internal class PaparazziPoet(
       )
       .build()
 
-  private fun Sequence<KSFunctionDeclaration>.process(block: (KSFunctionDeclaration, KSValueParameter?) -> Unit) =
-    flatMap { func ->
-      val previewParam = func.parameters.firstOrNull { param ->
-        param.annotations.any { it.isPreviewParameter() }
-      }
-      func.annotations.findPreviews().distinct()
-        .map { Pair(func, previewParam) }
-    }.forEach { (func, previewParam) ->
-      block(func, previewParam)
-    }
-
-  private fun CodeBlock.Builder.addDefault(function: KSFunctionDeclaration, snapshotName: String) {
-    addStatement("%L.PaparazziPreviewData(", PREVIEW_RUNTIME_PACKAGE_NAME)
+  private fun CodeBlock.Builder.addDefault(
+    function: KSFunctionDeclaration,
+    snapshotName: String,
+    preview: PreviewModel,
+    previewWrapper: PreviewWrapperModel?
+  ) {
+    addStatement("%L.PaparazziPreviewData.Default(", PREVIEW_RUNTIME_PACKAGE_NAME)
     indent()
     addStatement("snapshotName = %S,", snapshotName)
-    addStatement("composable = { %L() },", function.qualifiedName?.asString())
+    addStatement("composable = { %L() },", function.callableName())
+    addPreviewData(preview)
+    addPreviewWrapper(previewWrapper)
     unindent()
     addStatement("),")
+  }
+
+  private fun CodeBlock.Builder.addProvider(
+    function: KSFunctionDeclaration,
+    snapshotName: String,
+    preview: PreviewModel,
+    previewParam: KSValueParameter,
+    previewWrapper: PreviewWrapperModel?
+  ) {
+    addStatement("%L.PaparazziPreviewData.Provider(", PREVIEW_RUNTIME_PACKAGE_NAME)
+    indent()
+    addStatement("snapshotName = %S,", snapshotName)
+    addStatement("composable = { %L(it) },", function.callableName())
+    addPreviewParameterData(previewParam)
+    addPreviewData(preview)
+    addPreviewWrapper(previewWrapper)
+    unindent()
+    addStatement("),")
+  }
+
+  private fun CodeBlock.Builder.addPreviewData(preview: PreviewModel) {
+    addStatement("preview = %L.PreviewData(", PREVIEW_RUNTIME_PACKAGE_NAME)
+    indent()
+    preview.fontScale.takeIf { it != 1f }?.let { addStatement("fontScale = %Lf,", it) }
+    preview.device.takeIf { it.isNotEmpty() }?.let { addStatement("device = %S,", it) }
+    preview.widthDp.takeIf { it > -1 }?.let { addStatement("widthDp = %L,", it) }
+    preview.heightDp.takeIf { it > -1 }?.let { addStatement("heightDp = %L,", it) }
+    preview.uiMode.takeIf { it != 0 }?.let { addStatement("uiMode = %L,", it) }
+    preview.locale.takeIf { it.isNotEmpty() }?.let { addStatement("locale = %S,", it) }
+    preview.backgroundColor
+      .takeIf { it != 0L && preview.showBackground }
+      ?.let { addStatement("backgroundColor = %S,", it.toString(16)) }
+    unindent()
+    addStatement("),")
+  }
+
+  private fun CodeBlock.Builder.addPreviewParameterData(previewParam: KSValueParameter) {
+    val provider = previewParam.previewParamProvider()
+    val isObject = provider.closestClassDeclaration()?.classKind == ClassKind.OBJECT
+    addStatement("previewParameter = %L.PreviewParameterData(", PREVIEW_RUNTIME_PACKAGE_NAME)
+    indent()
+    addStatement("name = %S,", previewParam.name?.asString())
+    addStatement("values = %L%L.values,", provider.qualifiedName?.asString(), if (isObject) "" else "()")
+    unindent()
+    addStatement("),")
+  }
+
+  private fun CodeBlock.Builder.addPreviewWrapper(previewWrapper: PreviewWrapperModel?) {
+    if (previewWrapper == null) {
+      addStatement("previewWrapper = { it() },")
+    } else {
+      addStatement(
+        "previewWrapper = { content -> %L%L.Wrap(content) },",
+        previewWrapper.qualifiedName,
+        if (previewWrapper.isObject) "" else "()"
+      )
+    }
   }
 
   private fun KSFunctionDeclaration.snapshotName(namespace: String) =
@@ -92,29 +150,116 @@ internal class PaparazziPoet(
           "${packageName.asString()}.${fileName.removeSuffix(".kt")}"
             .removePrefix("$namespace.")
             .replace(".", "_")
+            .replace(" ", "")
         )
       }
       add(simpleName.asString())
     }.joinToString("_")
+
+  /**
+   * The source file's package-qualified base name relative to [namespace], e.g. `Previews` or
+   * `feature.Previews`. Every generated file lands in the [namespace] package, so the relative
+   * package keeps two `Previews.kt` files in different packages from colliding.
+   */
+  private fun KSFunctionDeclaration.sourceFileKey(): String =
+    with(containingFile!!) {
+      val baseName = fileName.removeSuffix(".kt")
+      val relativePackage = packageName.asString()
+        .let { if (it == namespace) "" else it.removePrefix("$namespace.") }
+      if (relativePackage.isEmpty()) baseName else "$relativePackage.$baseName"
+    }
+
+  private fun String.toIdentifier() =
+    replace(Regex("[^A-Za-z0-9]"), "_")
+      .let { if (it.firstOrNull()?.isDigit() == true) "_$it" else it }
+}
+
+/**
+ * Qualified name to call the function with, in backticks if the name has spaces
+ * (e.g. ``fun `Preview in readable text`()``).
+ */
+private fun KSFunctionDeclaration.callableName(): String {
+  val simpleName = simpleName.asString()
+  val parent = qualifiedName!!.asString().removeSuffix(simpleName).removeSuffix(".")
+  val name = if (simpleName.contains(" ")) "`$simpleName`" else simpleName
+  return if (parent.isEmpty()) name else "$parent.$name"
 }
 
 private const val PREVIEW_RUNTIME_PACKAGE_NAME = "app.cash.paparazzi.preview.runtime"
+private const val GENERATED_SUFFIX = "PaparazziPreviews"
 
 internal fun KSAnnotation.isPreview() = qualifiedName() == "androidx.compose.ui.tooling.preview.Preview"
 internal fun KSAnnotation.isPreviewParameter() =
   qualifiedName() == "androidx.compose.ui.tooling.preview.PreviewParameter"
+internal fun KSAnnotation.isPreviewWrapper() = qualifiedName() == "androidx.compose.ui.tooling.preview.PreviewWrapper"
 
 internal fun KSAnnotation.qualifiedName() = declaration().qualifiedName?.asString() ?: ""
 internal fun KSAnnotation.declaration() = annotationType.resolve().declaration
 
 /**
  * when the same annotations are applied higher in the tree, an endless recursive lookup can occur.
- * using a stack to keep to a record of each symbol lets us break when we hit one we've already encountered
+ * using a set of visited qualified names lets us break when we hit one we've already encountered
  */
-internal fun Sequence<KSAnnotation>.findPreviews(stack: Set<KSAnnotation> = setOf()): Sequence<KSAnnotation> {
-  val direct = filter { it.isPreview() }
-  val indirect = filterNot { it.isPreview() || stack.contains(it) }
-    .map { it.declaration().annotations.findPreviews(stack.plus(it)) }
-    .flatten()
-  return direct.plus(indirect)
+internal fun Sequence<KSAnnotation>.findPreviews(visited: Set<String> = setOf()): List<KSAnnotation> {
+  val annotations = toList()
+  val direct = annotations.filter { it.isPreview() }
+  val indirect = annotations
+    .filterNot { it.isPreview() || it.qualifiedName().isEmpty() || it.qualifiedName() in visited }
+    .flatMap { it.declaration().annotations.findPreviews(visited + it.qualifiedName()) }
+  return direct + indirect
 }
+
+internal fun KSFunctionDeclaration.findDistinctPreviews(): List<PreviewModel> =
+  annotations.findPreviews()
+    .map { preview ->
+      PreviewModel(
+        fontScale = preview.previewArg("fontScale"),
+        device = preview.previewArg("device"),
+        widthDp = preview.previewArg("widthDp"),
+        heightDp = preview.previewArg("heightDp"),
+        uiMode = preview.previewArg("uiMode"),
+        locale = preview.previewArg("locale"),
+        backgroundColor = preview.previewArg("backgroundColor"),
+        showBackground = preview.previewArg("showBackground")
+      )
+    }
+    .distinct()
+
+@Suppress("UNCHECKED_CAST")
+private fun <T> KSAnnotation.previewArg(name: String): T = arguments.first { it.name?.asString() == name }.value as T
+
+internal fun KSFunctionDeclaration.previewParam(): KSValueParameter? =
+  parameters.firstOrNull { param -> param.annotations.any { it.isPreviewParameter() } }
+
+private fun KSValueParameter.previewParamProvider() =
+  (annotations.first { it.isPreviewParameter() }.arguments.first { it.name?.asString() == "provider" }.value as KSType)
+    .declaration
+
+private fun KSFunctionDeclaration.previewWrapper(): PreviewWrapperModel? {
+  val wrapperType = annotations.firstOrNull { it.isPreviewWrapper() }
+    ?.arguments
+    ?.firstOrNull { it.name?.asString() == "wrapper" }
+    ?.value as? KSType
+    ?: return null
+  val declaration = wrapperType.declaration
+  return PreviewWrapperModel(
+    qualifiedName = declaration.qualifiedName?.asString() ?: return null,
+    isObject = declaration.closestClassDeclaration()?.classKind == ClassKind.OBJECT
+  )
+}
+
+internal data class PreviewModel(
+  val fontScale: Float,
+  val device: String,
+  val widthDp: Int,
+  val heightDp: Int,
+  val uiMode: Int,
+  val locale: String,
+  val backgroundColor: Long,
+  val showBackground: Boolean
+)
+
+private data class PreviewWrapperModel(
+  val qualifiedName: String,
+  val isObject: Boolean
+)
