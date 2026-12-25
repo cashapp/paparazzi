@@ -22,10 +22,10 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Handler_Delegate
 import android.os.Looper_Accessor
+import android.os.SystemClock_Delegate
 import android.util.AttributeSet
 import android.util.DisplayMetrics
 import android.view.BridgeInflater
-import android.view.Choreographer
 import android.view.Choreographer_Delegate
 import android.view.LayoutInflater
 import android.view.View
@@ -67,6 +67,7 @@ import com.android.ide.common.rendering.api.SessionParams.RenderingMode.SizeActi
 import com.android.internal.lang.System_Delegate
 import com.android.layoutlib.bridge.Bridge
 import com.android.layoutlib.bridge.BridgeRenderSession
+import com.android.layoutlib.bridge.SessionInteractiveData
 import com.android.layoutlib.bridge.impl.RenderAction
 import com.android.layoutlib.bridge.impl.RenderSessionImpl
 import com.android.resources.ScreenOrientation
@@ -290,7 +291,6 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
 
     System_Delegate.setNanosTime(0L)
-    System_Delegate.setBootTimeNanos(0L)
 
     // Set up an UncaughtExceptionHandler to ensure that uncaught exceptions are propagated to the
     // test framework rather than being silently swallowed. See https://github.com/cashapp/paparazzi/issues/2127
@@ -303,7 +303,6 @@ public class PaparazziSdk @JvmOverloads constructor(
     lateinit var lifecycleOwner: PaparazziLifecycleOwner
 
     try {
-      AnimationHandler.getInstance().setProvider(SingleDispatchFrameCallbackProvider)
       withTime(0L, tickVsync = false) {
         // Initialize the choreographer at time=0.
       }
@@ -408,12 +407,6 @@ public class PaparazziSdk @JvmOverloads constructor(
         forceReleaseComposeReferenceLeaks()
       }
 
-      // Reset the choreographer to its initial state for last for future test runs as it is a singleton.
-      val choreographer = Choreographer.getInstance()
-      val mLastFrameTimeNanos = choreographer::class.java.getDeclaredField("mLastFrameTimeNanos")
-      mLastFrameTimeNanos.isAccessible = true
-      mLastFrameTimeNanos.set(choreographer, 0L)
-
       Thread.setDefaultUncaughtExceptionHandler(previousUncaughtExceptionHandler)
     }
   }
@@ -430,31 +423,26 @@ public class PaparazziSdk @JvmOverloads constructor(
     val frameNanos = timeNanos
 
     // Execute the block at the requested time.
-    System_Delegate.setNanosTime(0L)
-    Choreographer_Delegate.sChoreographerTime = frameNanos
+    System_Delegate.setNanosTime(frameNanos)
     // layoutlib divides this into AnimatedVectorDrawable's native animator clock, so without a
     // per-frame value every animated vector renders at t=0 regardless of the snapshot offset.
     renderSession.setElapsedFrameTimeNanos(frameNanos)
 
     try {
       executeHandlerCallbacks()
-      val currentTimeNanos = uptimeNanos()
+      val currentTimeNanos = SystemClock_Delegate.uptimeNanos()
       /**
        * The choreographer needs to be manually ticked in order for the frame time to become visible to the native layer
        * which is necessary in order for ripples to work is compose, as well as view animation classes.
        */
       if (tickVsync) {
         // HWUI paces render-thread animations off this value, so the caller's own interval has
-        // to reach it. Between snapshots the frame time restarts and supplies none.
-        val elapsed = (currentTimeNanos - lastFrameTimeNanos).takeIf { it > 0L }
+        // to reach it. Between snapshots the frame time restarts, so it leaves the vsync alone.
+        val elapsed = currentTimeNanos - lastFrameTimeNanos
         lastFrameTimeNanos = currentTimeNanos
-        vsyncNanos += elapsed ?: VSYNC_INTERVAL_NANOS
+        if (elapsed > 0L) vsyncNanos += elapsed
       }
       Choreographer_Delegate.doFrame(vsyncNanos)
-      // `doFrame` publishes its argument into `sChoreographerTime`, which
-      // [com.android.layoutlib.bridge.SessionInteractiveData.getNanosTime] folds into the clock
-      // [System_Delegate.nanoTime] reports.
-      Choreographer_Delegate.sChoreographerTime = currentTimeNanos
 
       return block()
     } catch (e: Throwable) {
@@ -464,6 +452,10 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   private fun createRenderSession(sessionParams: SessionParams): RenderSessionImpl {
+    // Layoutlib offsets each session's clock by the latest time any earlier session in the process
+    // reached, so uptime and wall time would depend on which tests ran first. Start every session
+    // at 0 instead. HWUI's vsync comes from [vsyncNanos], which stays monotonic across sessions.
+    SessionInteractiveData.sLastSessionTime.set(0L)
     val renderSession = RenderSessionImpl(sessionParams)
     renderSession.setElapsedFrameTimeNanos(0L)
     return renderSession
@@ -639,17 +631,13 @@ public class PaparazziSdk @JvmOverloads constructor(
     // https://android.googlesource.com/platform/tools/adt/idea/+/c331c9b2f4334748c55c29adec3ad1cd67e45df2/designer/src/com/android/tools/idea/uibuilder/scene/LayoutlibSceneManager.java#1558
     synchronized(this) {
       // https://android.googlesource.com/platform/frameworks/layoutlib/+/ebdd83e4be7e8d89a38e3f316b2e15112f61ca30%5E%21/#F1
-      val uptimeNanos = uptimeNanos()
+      val uptimeNanos = SystemClock_Delegate.uptimeNanos()
 
       // https://android.googlesource.com/platform/frameworks/layoutlib/+/d58aa4703369e109b24419548f38b422d5a44738/bridge/src/com/android/layoutlib/bridge/BridgeRenderSession.java#171
       // BridgeRenderSession.executeCallbacks aggressively tears down the main Looper and BridgeContext, so we call the static delegates ourselves.
       Handler_Delegate.executeCallbacks(uptimeNanos)
     }
   }
-
-  // This is necessary, because SystemClock_Delegate#uptimeNanos() is package-private.
-  // https://android.googlesource.com/platform/frameworks/layoutlib/+/refs/tags/studio-2023.2.1-rc1/bridge/src/android/os/SystemClock_Delegate.java#56
-  private fun uptimeNanos() = System_Delegate.nanoTime() - System_Delegate.bootTime()
 
   private fun DeviceConfig.updateIfAccessibilityTest(): DeviceConfig =
     if (renderExtensions.any { it is AccessibilityRenderExtension }) {
@@ -664,40 +652,18 @@ public class PaparazziSdk @JvmOverloads constructor(
       this
     }
 
-  /**
-   * layoutlib drains a single type-blind Choreographer queue twice per `doFrame`
-   * (CALLBACK_ANIMATION then CALLBACK_TRAVERSAL) against one frozen time threshold, so a callback
-   * re-posted with zero delay is already due in the second drain and runs twice in one frame.
-   * [AnimationHandler]'s frame callback re-posts itself with zero delay, so it is dispatched twice.
-   * A 1ms delay makes the re-post due only on the following frame, restoring one dispatch per frame
-   * without touching the clock or deferring any other queued work.
-   */
-  private object SingleDispatchFrameCallbackProvider :
-    AnimationHandler.AnimationFrameCallbackProvider {
-    override fun postFrameCallback(callback: Choreographer.FrameCallback) {
-      Choreographer.getInstance().postFrameCallbackDelayed(callback, 1L)
-    }
-
-    override fun getFrameDelay(): Long = 1L
-
-    override fun setFrameDelay(delay: Long) = Unit
-  }
-
   internal companion object {
     /**
-     * The vsync handed to `Choreographer#doFrame`, which has to keep advancing: since layoutlib
-     * 17.0.1 `LayoutlibRenderer#getBuffer` acquires a new image per frame, and HWUI produces none
-     * for a vsync that has not moved. Paparazzi's simulated clock does not advance on its own.
+     * The vsync handed to `Choreographer#doFrame`. It advances by the caller's own frame interval and
+     * never goes backward.
      *
-     * Process-wide because `Choreographer` is: it keeps `mLastFrameTimeNanos` across sessions and
-     * drops a frame whose time regresses, so a per-[PaparazziSdk] counter would be rewinding it.
+     * Process-wide because HWUI's render thread is: its TimeLord ignores any vsync that isn't later
+     * than the last one it accepted, from any session, so a per-[PaparazziSdk] counter would freeze
+     * render-thread animations after an earlier test advanced it.
      */
     private var vsyncNanos = 0L
 
     private var lastFrameTimeNanos = 0L
-
-    /** Assumed where the frame time supplies no interval of its own. */
-    private const val VSYNC_INTERVAL_NANOS = 16_666_667L
 
     internal lateinit var renderer: Renderer
     internal val isInitialized get() = ::renderer.isInitialized
