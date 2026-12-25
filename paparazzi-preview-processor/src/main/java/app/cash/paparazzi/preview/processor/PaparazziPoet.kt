@@ -17,58 +17,89 @@ internal class PaparazziPoet(
   private val logger: KSPLogger,
   private val namespace: String
 ) {
-  fun buildFiles(functions: List<KSFunctionDeclaration>, isTest: Boolean): List<FileSpec> =
+  fun buildFiles(functions: List<KSFunctionDeclaration>, isTest: Boolean): GeneratedPreviews =
     if (isTest) {
-      emptyList()
+      GeneratedPreviews.EMPTY
     } else if (functions.isEmpty()) {
       logger.info("No functions found with @Paparazzi annotation.")
-      emptyList()
+      GeneratedPreviews.EMPTY
     } else {
       // One file (and one list property) per source file keeps every list initializer small,
       // well under the JVM's 64 KB method size limit, however many previews a module declares.
-      functions
-        .groupBy { it.sourceFileKey() }
-        .toSortedMap()
-        .map { (sourceFileKey, fileFunctions) ->
+      val bySourceFile = functions.groupBy { it.sourceFileKey() }.toSortedMap()
+      GeneratedPreviews(
+        files = bySourceFile.map { (sourceFileKey, fileFunctions) ->
+          val identifier = sourceFileKey.toIdentifier()
           buildAnnotationsFile(
-            fileName = "${sourceFileKey.toIdentifier()}$GENERATED_SUFFIX",
-            propertyName = "${sourceFileKey.toIdentifier().replaceFirstChar { it.lowercase() }}$GENERATED_SUFFIX",
+            fileName = "$identifier$GENERATED_SUFFIX",
+            propertyName = "${identifier.replaceFirstChar { it.lowercase() }}$GENERATED_SUFFIX",
+            providerName = "$identifier$PROVIDER_SUFFIX",
+            manifestId = sourceFileKey,
             functions = fileFunctions
           )
-        }
+        },
+        providerClassNames = bySourceFile.keys.map { "$namespace.${it.toIdentifier()}$PROVIDER_SUFFIX" }
+      )
     }
 
-  private fun buildAnnotationsFile(fileName: String, propertyName: String, functions: List<KSFunctionDeclaration>) =
-    FileSpec.scriptBuilder(fileName, namespace)
-      .addCode(
-        buildCodeBlock {
-          addStatement("internal val %L = listOf<%L.PaparazziPreviewData>(", propertyName, PREVIEW_RUNTIME_PACKAGE_NAME)
-          indent()
+  internal data class GeneratedPreviews(
+    val files: List<FileSpec>,
+    /** Fully qualified names of the generated providers, for the `META-INF/services` registration. */
+    val providerClassNames: List<String>
+  ) {
+    companion object {
+      val EMPTY = GeneratedPreviews(emptyList(), emptyList())
+    }
+  }
 
-          functions.forEach { func ->
-            val qualifiedName = func.qualifiedName?.asString()
-            if (func.getVisibility() == Visibility.PRIVATE) {
-              logger.error("$qualifiedName is private. Make it internal or public to generate a snapshot.", func)
-              return@forEach
-            }
+  private fun buildAnnotationsFile(
+    fileName: String,
+    propertyName: String,
+    providerName: String,
+    manifestId: String,
+    functions: List<KSFunctionDeclaration>
+  ) = FileSpec.scriptBuilder(fileName, namespace)
+    .addCode(
+      buildCodeBlock {
+        addStatement("internal val %L = listOf<%L.PaparazziPreviewData>(", propertyName, PREVIEW_RUNTIME_PACKAGE_NAME)
+        indent()
 
-            val snapshotName = func.snapshotName(namespace)
-            val previewParam = func.previewParam()
-            val previewWrapper = func.previewWrapper()
-            func.findDistinctPreviews().forEach { preview ->
-              if (previewParam != null) {
-                addProvider(func, snapshotName, preview, previewParam, previewWrapper)
-              } else {
-                addDefault(func, snapshotName, preview, previewWrapper)
-              }
-            }
+        functions.forEach { func ->
+          val qualifiedName = func.qualifiedName?.asString()
+          if (func.getVisibility() == Visibility.PRIVATE) {
+            logger.error("$qualifiedName is private. Make it internal or public to generate a snapshot.", func)
+            return@forEach
           }
 
-          unindent()
-          add(")")
+          val snapshotName = func.snapshotName(namespace)
+          val previewParam = func.previewParam()
+          val previewWrapper = func.previewWrapper()
+          func.findDistinctPreviews().forEach { preview ->
+            if (previewParam != null) {
+              addProvider(func, snapshotName, preview, previewParam, previewWrapper)
+            } else {
+              addDefault(func, snapshotName, preview, previewWrapper)
+            }
+          }
         }
-      )
-      .build()
+
+        unindent()
+        addStatement(")")
+        add("\n")
+        addStatement("public class %L : %L.PaparazziPreviewProvider {", providerName, PREVIEW_RUNTIME_PACKAGE_NAME)
+        indent()
+        addStatement("override val namespace: String = %S", namespace)
+        addStatement("override val manifestId: String = %S", manifestId)
+        addStatement(
+          "override fun previews(): List<%L.PaparazziPreviewData> = %L",
+          PREVIEW_RUNTIME_PACKAGE_NAME,
+          propertyName
+        )
+        unindent()
+        add("}")
+      }
+    )
+    .build()
 
   private fun CodeBlock.Builder.addDefault(
     function: KSFunctionDeclaration,
@@ -187,6 +218,9 @@ private fun KSFunctionDeclaration.callableName(): String {
 
 private const val PREVIEW_RUNTIME_PACKAGE_NAME = "app.cash.paparazzi.preview.runtime"
 private const val GENERATED_SUFFIX = "PaparazziPreviews"
+private const val PROVIDER_SUFFIX = "PaparazziPreviewProvider"
+
+internal const val SERVICE_FILE_PATH = "META-INF/services/$PREVIEW_RUNTIME_PACKAGE_NAME.PaparazziPreviewProvider"
 
 internal fun KSAnnotation.isPreview() = qualifiedName() == "androidx.compose.ui.tooling.preview.Preview"
 internal fun KSAnnotation.isPreviewParameter() =

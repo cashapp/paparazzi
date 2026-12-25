@@ -22,6 +22,9 @@ class PreviewProcessorProviderTest {
   private val variantFile: File
     get() = kspRoot.resolve("resources/$TEST_NAMESPACE/paparazziVariant.txt")
 
+  private val serviceFile: File
+    get() = kspRoot.resolve("resources/META-INF/services/app.cash.paparazzi.preview.runtime.PaparazziPreviewProvider")
+
   private fun previewsFile(sourceFileKey: String): File =
     kspRoot.resolve("kotlin/$TEST_NAMESPACE/${sourceFileKey}PaparazziPreviews.kt")
 
@@ -49,6 +52,7 @@ class PreviewProcessorProviderTest {
     assertThat(result.messages).contains("i: [ksp] No functions found with @Paparazzi annotation.")
     // Assertion for variant has "sources" as we can't specify the variant name in testing KSP
     assertThat(variantFile.readText()).isEqualTo("sources")
+    assertThat(serviceFile.exists()).isFalse()
   }
 
   @Test
@@ -89,8 +93,15 @@ class PreviewProcessorProviderTest {
             previewWrapper = { it() },
           ),
         )
+
+        public class SamplePreviewPaparazziPreviewProvider : app.cash.paparazzi.preview.runtime.PaparazziPreviewProvider {
+          override val namespace: String = "test"
+          override val manifestId: String = "SamplePreview"
+          override fun previews(): List<app.cash.paparazzi.preview.runtime.PaparazziPreviewData> = samplePreviewPaparazziPreviews
+        }
         """.trimIndent()
       )
+    assertThat(serviceFile.readText()).isEqualTo("test.SamplePreviewPaparazziPreviewProvider\n")
   }
 
   @Test
@@ -161,7 +172,7 @@ class PreviewProcessorProviderTest {
 
     assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
     assertThat(previewsFile("SamplePreview").readText())
-      .isEqualTo(
+      .startsWith(
         """
         package test
 
@@ -221,7 +232,7 @@ class PreviewProcessorProviderTest {
 
     assertThat(result.exitCode).isEqualTo(KotlinCompilation.ExitCode.OK)
     assertThat(previewsFile("SamplePreview").readText())
-      .isEqualTo(
+      .startsWith(
         """
         package test
 
@@ -445,6 +456,11 @@ class PreviewProcessorProviderTest {
       .contains("internal val feature_ButtonsPaparazziPreviews")
     assertThat(previewsFile("feature_Buttons").readText())
       .contains("snapshotName = \"feature_Buttons_FeatureButtonPreview\",")
+    assertThat(previewsFile("feature_Buttons").readText())
+      .contains("override val manifestId: String = \"feature.Buttons\"")
+    assertThat(serviceFile.readLines())
+      .containsExactly("test.ButtonsPaparazziPreviewProvider", "test.feature_ButtonsPaparazziPreviewProvider")
+      .inOrder()
   }
 
   private fun prepareCompilation(vararg sourceFiles: SourceFile): KotlinCompilation =
@@ -453,7 +469,7 @@ class PreviewProcessorProviderTest {
         workingDir = File(temporaryFolder.root, "debug")
         inheritClassPath = true
         sources =
-          sourceFiles.asList() + COMPOSE_SOURCES + PAPARAZZI_ANNOTATION_SOURCE + PAPARAZZI_PREVIEW_DATA_RUNTIME_SOURCE
+          sourceFiles.asList() + COMPOSE_SOURCES + PAPARAZZI_ANNOTATION_SOURCE + PAPARAZZI_PREVIEW_RUNTIME_SOURCES
         verbose = false
         // Needed for @PreviewParameterProvider annotation that uses `@JvmDefaultWithCompatibility`
         kotlincArguments = listOf("-Xjvm-default=all")
@@ -565,8 +581,10 @@ class PreviewProcessorProviderTest {
       )
 
     // Read as text: KSP rejects source paths on a different drive than its output on Windows.
-    private val PAPARAZZI_PREVIEW_DATA_RUNTIME_SOURCE = File(
-      "../paparazzi-preview-runtime/src/main/java/app/cash/paparazzi/preview/runtime/PaparazziPreviewData.kt"
-    ).let { SourceFile.kotlin(it.name, it.readText()) }
+    private val PAPARAZZI_PREVIEW_RUNTIME_SOURCES =
+      File("../paparazzi-preview-runtime/src/main/java/app/cash/paparazzi/preview/runtime")
+        .listFiles()!!
+        .sorted()
+        .map { SourceFile.kotlin(it.name, it.readText()) }
   }
 }
