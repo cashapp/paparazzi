@@ -1760,6 +1760,89 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun previewAnnotation() {
+    val fixtureRoot = File("src/test/projects/preview-annotation")
+
+    val result = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":generateDebugPaparazziPreviewTests")).isNotNull()
+    val testResults = File(
+      fixtureRoot,
+      "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.PreviewTests.xml"
+    ).readText()
+    assertThat(PREVIEW_TEST_NAME.findAll(testResults).map { it.groupValues[1] }.toList()).containsExactly(
+      "Previews_Configured,fs_2.0",
+      "Previews_Configured,w_200,h_100,bg_ff00ff00",
+      "Previews_HelloPaparazzi",
+      "Previews_MetaAnnotated,ar",
+      "Previews_Parameterized,greeting0",
+      "Previews_Parameterized,greeting1",
+      "Previews_Wrapped"
+    )
+  }
+
+  @Test
+  fun previewAnnotationConfigurationCache() {
+    val fixtureRoot = File("src/test/projects/preview-annotation")
+
+    gradleRunner
+      .withArguments("verifyPaparazziDebug", "--configuration-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val result = gradleRunner
+      .withArguments("verifyPaparazziDebug", "--configuration-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.output).contains("Reusing configuration cache.")
+  }
+
+  @Test
+  fun previewAnnotationWithoutPreviews() {
+    val fixtureRoot = File("src/test/projects/preview-annotation-empty")
+
+    val result = gradleRunner
+      .withArguments("testDebugUnitTest", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":generateDebugPaparazziPreviewTests")).isNotNull()
+    val generatedDir = File(fixtureRoot, "build/generated/kotlin/generateDebugPaparazziPreviewTests")
+    assertThat(generatedDir.walkTopDown().filter { it.isFile }.toList()).isEmpty()
+  }
+
+  @Test
+  fun previewAnnotationRequiresKsp() {
+    val fixtureRoot = File("src/test/projects/preview-annotation-missing-ksp")
+
+    val result = gradleRunner
+      .withArguments("testDebugUnitTest", "--stacktrace")
+      .runFixture(fixtureRoot) { buildAndFail() }
+
+    assertThat(result.output).contains(
+      "app.cash.paparazzi.preview.enabled requires the com.google.devtools.ksp plugin to be applied to :."
+    )
+  }
+
+  @Test
+  fun previewAnnotationOnlySnapshotsOwnModule() {
+    val fixtureRoot = File("src/test/projects/preview-annotation-multiple-modules")
+    val consumerSnapshots = File(fixtureRoot, "consumer/src/test/snapshots").registerForDeletionOnExit()
+    val librarySnapshots = File(fixtureRoot, "library/src/test/snapshots").registerForDeletionOnExit()
+
+    gradleRunner
+      .withArguments("recordPaparazziDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(File(consumerSnapshots, "images").list()!!.toList()).containsExactly(
+      "app.cash.paparazzi.plugin.test.consumer_PreviewTests_preview[Previews_ConsumerPreview].png"
+    )
+    assertThat(File(librarySnapshots, "images").list()!!.toList()).containsExactly(
+      "app.cash.paparazzi.plugin.test.library_PreviewTests_preview[Previews_LibraryPreview].png"
+    )
+  }
+
+  @Test
   fun composeLeaks() {
     val fixtureRoot = File("src/test/projects/compose-leaks")
 
