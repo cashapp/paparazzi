@@ -27,12 +27,10 @@ import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ABOVE_SUB_PANEL
 import android.view.WindowManagerGlobal
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import app.cash.paparazzi.RenderExtension
-import app.cash.paparazzi.accessibility.RenderSettings.DEFAULT_DESCRIPTION_BACKGROUND_COLOR
-import app.cash.paparazzi.accessibility.RenderSettings.toColorInt
 import com.android.layoutlib.bridge.android.BridgeContext
 
 /**
@@ -60,10 +58,7 @@ public class AccessibilityRenderExtension : RenderExtension {
     // base window's elements need no window at all; see `foreground` below.
     val overlay = installOverlayWindow(contentView.context)
 
-    return LinearLayout(contentView.context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      isBaselineAligned = false
-      weightSum = 2f
+    return FrameLayout(contentView.context).apply {
       layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
 
       // The base window's own foreground is drawn after its content and before layoutlib
@@ -71,44 +66,18 @@ public class AccessibilityRenderExtension : RenderExtension {
       val baseOverlayDrawable = AccessibilityOverlayDrawable()
       foreground = baseOverlayDrawable
 
-      // Measure weighted children only at their final width. A full-width first pass can make
-      // wrapping Compose content shorter and clamp its ScrollState before the half-width pass.
-      addView(contentView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+      addView(contentView, MATCH_PARENT, MATCH_PARENT)
 
-      // The legend renders in the overlay window, above any sub-window's dim scrim, so only its
-      // half of the split is reserved here. The placeholder carries the legend's own background so
-      // the seam between the two halves composites to the same colour from either window.
-      addView(
-        View(context).apply { setBackgroundColor(DEFAULT_DESCRIPTION_BACKGROUND_COLOR.toColorInt()) },
-        LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)
-      )
-
-      // Global layout runs on every layout pass, so it only records the sub-window and registers
-      // the pre-draw collection once; a listener added per pass would collect once for every pass
-      // so far on each later one.
+      // Refresh window bounds on every layout pass, but register the pre-draw collection only once.
       var windowManagerRootView: ViewGroup? = null
       var collectsOnPreDraw = false
       viewTreeObserver.addOnGlobalLayoutListener {
-        // The root of the view hierarchy is rendered at full width.
-        // We need to restrict it when taking accessibility snapshots.
-        //
-        // `rootView` is only the base window's DecorView while the content is attached; detached it
-        // is the content's own topmost ancestor, which would leave the base window eligible below
-        // and shrink it to the content width.
         val views = contentView.context.getWindowViews()
         val baseRoot = if (contentView.isAttachedToWindow) contentView.rootView else null
-        val subWindowRoot = views.lastOrNull {
+        if (baseRoot != null) overlay.resize(baseRoot.width, baseRoot.height)
+        windowManagerRootView = views.lastOrNull {
           baseRoot != null && it !== baseRoot && it !== overlay.window && it.isVisible
         } as ViewGroup?
-        windowManagerRootView = subWindowRoot
-
-        if (subWindowRoot != null) {
-          val wmLp = subWindowRoot.layoutParams as WindowManager.LayoutParams
-          wmLp.width = contentView.measuredWidth
-          wmLp.gravity = Gravity.START or (wmLp.gravity and Gravity.VERTICAL_GRAVITY_MASK)
-          val windowManager = contentView.context.getSystemService(WindowManager::class.java)
-          windowManager.updateViewLayout(subWindowRoot, wmLp)
-        }
 
         if (collectsOnPreDraw) return@addOnGlobalLayoutListener
         collectsOnPreDraw = true
@@ -167,19 +136,9 @@ public class AccessibilityRenderExtension : RenderExtension {
       // A foreground both opts a ViewGroup back into drawing itself and is painted after its
       // children, which is all the highlight drawable needs.
       foreground = windowOverlayDrawable
-      // `FLAG_DIM_BEHIND` is composited as an unclipped fill of the whole canvas, so anything in
-      // the base window is dimmed, legend included. Mirroring the split here keeps the legend in
-      // its own half and above the scrim.
-      addView(
-        LinearLayout(context).apply {
-          orientation = LinearLayout.HORIZONTAL
-          isBaselineAligned = false
-          weightSum = 2f
-          addView(View(context), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-          addView(details, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-        },
-        FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-      )
+      // Only the overlay spans the wider output. Keep highlights in device coordinates and
+      // draw the legend alongside the app, above any dialog scrim.
+      addView(details, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.RIGHT))
     }
     val layoutParams = WindowManager.LayoutParams(
       MATCH_PARENT,
@@ -202,7 +161,19 @@ public class AccessibilityRenderExtension : RenderExtension {
   private class Overlay(
     val window: FrameLayout,
     val details: AccessibilityOverlayDetailsView
-  )
+  ) {
+    // In expanding modes the app window can grow beyond the display on either axis.
+    // Match the output buffer and reserve its right half for the legend.
+    fun resize(appWidth: Int, appHeight: Int) {
+      val params = window.layoutParams as WindowManager.LayoutParams
+      if (params.width == appWidth * 2 && params.height == appHeight) return
+
+      details.updateLayoutParams { width = appWidth }
+      params.width = appWidth * 2
+      params.height = appHeight
+      window.context.getSystemService(WindowManager::class.java).updateViewLayout(window, params)
+    }
+  }
 
   /**
    * The window root views belonging to this render session, sorted by window type, which is the
