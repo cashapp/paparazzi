@@ -50,6 +50,50 @@ class HtmlReportWriterTest {
   private val anyVideoHash = "74b808af109287dadc736bd8580493d2d601c04a"
 
   @Test
+  fun writesJsonArtifactToReportWithoutRecordingAGolden() {
+    val content = """{"elements":[]}"""
+    writeJsonArtifact(content, record = false)
+
+    assertThat(File(reportRoot.root, jsonArtifactPath)).hasContent(content)
+    assertThat(File(snapshotRoot.root, "artifacts").exists()).isFalse()
+  }
+
+  @Test
+  fun recordingUpdatesTheJsonGoldenAndReport() {
+    writeJsonArtifact("""{"elements":[]}""", record = true)
+    val content = """{"elements":[{"labels":["Pay"]}]}"""
+    writeJsonArtifact(content, record = true)
+
+    assertThat(File(reportRoot.root, jsonArtifactPath)).hasContent(content)
+    assertThat(File(snapshotRoot.root, jsonArtifactPath)).hasContent(content)
+  }
+
+  private val jsonArtifactPath =
+    "artifacts/accessibility-hierarchy/app.cash.paparazzi_CelebrityTest_testSettings_loading.json"
+
+  private fun writeJsonArtifact(content: String, record: Boolean) {
+    val recordProperty = "paparazzi.test.record"
+    val previous = System.setProperty(recordProperty, record.toString())
+    try {
+      HtmlReportWriter(
+        runName = "run_one",
+        rootDirectory = reportRoot.root,
+        maxPercentDifference = 0.0,
+        differ = PixelPerfect,
+        snapshotRootDirectory = snapshotRoot.root
+      ).use { writer ->
+        val snapshot = Snapshot("loading", TestName("app.cash.paparazzi", "CelebrityTest", "testSettings"), Date(0))
+        writer.newFrameHandler(snapshot, frameCount = 1, fps = -1).use { handler ->
+          handler.handle(anyImage)
+          (handler as ArtifactFrameHandler).handleJsonArtifact("accessibility-hierarchy", content)
+        }
+      }
+    } finally {
+      if (previous == null) System.clearProperty(recordProperty) else System.setProperty(recordProperty, previous)
+    }
+  }
+
+  @Test
   fun happyPathImages() {
     val htmlReportWriter = HtmlReportWriter(
       runName = "run_one",

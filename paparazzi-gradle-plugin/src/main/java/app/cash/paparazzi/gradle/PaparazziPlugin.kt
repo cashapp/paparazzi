@@ -132,11 +132,11 @@ public class PaparazziPlugin @Inject constructor(
     }
     val cleanRecordVariants = project.tasks.register("cleanRecordPaparazzi") {
       it.group = VERIFICATION_GROUP
-      it.description = "Clean and record golden images for all variants"
+      it.description = "Clean and record golden snapshots for all variants"
     }
     val deleteVariants = project.tasks.register("deletePaparazziSnapshots") {
       it.group = VERIFICATION_GROUP
-      it.description = "Delete all golden images"
+      it.description = "Delete all golden images and JSON artifacts"
     }
 
     extension.onVariants { variant ->
@@ -147,10 +147,11 @@ public class PaparazziPlugin @Inject constructor(
       val deleteVariant =
         project.tasks.register("delete${variantSlug}PaparazziSnapshots", Delete::class.java) {
           it.group = VERIFICATION_GROUP
-          it.description = "Delete all golden images for variant '$variantSlug'"
+          it.description = "Delete all golden images and JSON artifacts for variant '$variantSlug'"
           val files = project.fileTree(snapshotOutputDir) { tree ->
             tree.include("**/*.png")
             tree.include("**/*.mov")
+            tree.include("artifacts/*/*.json")
           }
           it.delete(files)
         }
@@ -228,7 +229,7 @@ public class PaparazziPlugin @Inject constructor(
       recordVariants.configure { it.dependsOn(recordVariant) }
       val cleanRecordVariant = project.tasks.register("cleanRecordPaparazzi$variantSlug") {
         it.group = VERIFICATION_GROUP
-        it.description = "Clean and record golden images for variant '${variant.name}'"
+        it.description = "Clean and record golden snapshots for variant '${variant.name}'"
         it.dependsOn(deleteVariant, recordVariant)
       }
       cleanRecordVariants.configure { it.dependsOn(cleanRecordVariant) }

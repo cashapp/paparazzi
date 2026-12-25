@@ -1039,9 +1039,14 @@ class PaparazziPluginTest {
 
     val snapshot = File(snapshotsDir, "images/$snapshotName1")
     val snapshotWithLabel = File(snapshotsDir, "images/$snapshotName2")
+    val jsonGolden = File(snapshotsDir, "artifacts/accessibility-hierarchy/${snapshot.nameWithoutExtension}.json")
+    val metadata = File(snapshotsDir, "metadata.json")
 
     firstGoldenFile.copyTo(snapshot, overwrite = false)
     secondGoldenFile.copyTo(snapshotWithLabel, overwrite = false)
+    jsonGolden.parentFile.mkdirs()
+    jsonGolden.writeText("{}")
+    metadata.writeText("{}")
 
     assertThat(snapshot.exists()).isTrue()
     assertThat(snapshotWithLabel.exists()).isTrue()
@@ -1052,6 +1057,8 @@ class PaparazziPluginTest {
 
     assertThat(snapshot.exists()).isFalse()
     assertThat(snapshotWithLabel.exists()).isFalse()
+    assertThat(jsonGolden.exists()).isFalse()
+    assertThat(metadata.exists()).isTrue()
   }
 
   @Test
@@ -1066,9 +1073,13 @@ class PaparazziPluginTest {
 
     val snapshotToBeDeleted = File(snapshotsDir, "images/$snapshotName1")
     val snapshotToBeKept = File(snapshotsDir, "images/$snapshotName2")
+    val staleArtifact =
+      File(snapshotsDir, "artifacts/accessibility-hierarchy/${snapshotToBeDeleted.nameWithoutExtension}.json")
 
     firstGoldenFile.copyTo(snapshotToBeDeleted, overwrite = false)
     secondGoldenFile.copyTo(snapshotToBeKept, overwrite = false)
+    staleArtifact.parentFile.mkdirs()
+    staleArtifact.writeText("{}")
 
     assertThat(snapshotToBeDeleted.exists()).isTrue()
     assertThat(snapshotToBeKept.exists()).isTrue()
@@ -1082,6 +1093,7 @@ class PaparazziPluginTest {
 
     assertThat(snapshotToBeDeleted.exists()).isFalse()
     assertThat(snapshotToBeKept.exists()).isTrue()
+    assertThat(staleArtifact.exists()).isFalse()
   }
 
   @Test
