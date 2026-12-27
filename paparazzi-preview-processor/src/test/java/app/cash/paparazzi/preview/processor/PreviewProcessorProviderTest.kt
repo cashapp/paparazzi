@@ -272,6 +272,8 @@ class PreviewProcessorProviderTest {
         )
         // Ignored, matching Android Studio: backgroundColor needs showBackground.
         @Preview(backgroundColor = 0xFF00FF00)
+        // showBackground without backgroundColor defaults the color to 0x0.
+        @Preview(showBackground = true)
         @Composable
         fun SamplePreview() = Unit
         """.trimIndent()
@@ -291,6 +293,13 @@ class PreviewProcessorProviderTest {
       |      uiMode = 33,
       |      locale = "ar",
       |      backgroundColor = "ffff0000",
+      |    ),
+      """.trimMargin()
+    )
+    assertThat(previews).contains(
+      """
+      |    preview = app.cash.paparazzi.preview.runtime.PreviewData(
+      |      backgroundColor = "0",
       |    ),
       """.trimMargin()
     )

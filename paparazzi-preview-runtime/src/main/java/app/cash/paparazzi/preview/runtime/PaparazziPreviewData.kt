@@ -44,6 +44,9 @@ public sealed interface PaparazziPreviewData {
 
 /**
  * The `@Preview` arguments that affect rendering. `null` means the argument was not set.
+ *
+ * [backgroundColor] is set only when `showBackground` is true, and is `"0"` (0x0) if
+ * `backgroundColor` was not set.
  */
 public data class PreviewData(
   val fontScale: Float? = null,

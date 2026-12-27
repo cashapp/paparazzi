@@ -113,9 +113,10 @@ internal class PaparazziPoet(
     preview.heightDp.takeIf { it > -1 }?.let { addStatement("heightDp = %L,", it) }
     preview.uiMode.takeIf { it != 0 }?.let { addStatement("uiMode = %L,", it) }
     preview.locale.takeIf { it.isNotEmpty() }?.let { addStatement("locale = %S,", it) }
-    preview.backgroundColor
-      .takeIf { it != 0L && preview.showBackground }
-      ?.let { addStatement("backgroundColor = %S,", it.toString(16)) }
+    if (preview.showBackground) {
+      // Android Studio ignores backgroundColor without showBackground; an unset color stays 0x0.
+      addStatement("backgroundColor = %S,", preview.backgroundColor.toString(16))
+    }
     unindent()
     addStatement("),")
   }
