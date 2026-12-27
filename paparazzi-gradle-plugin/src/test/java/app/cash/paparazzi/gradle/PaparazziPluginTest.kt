@@ -1726,7 +1726,7 @@ class PaparazziPluginTest {
     val fixtureRoot = File("src/test/projects/preview-processor-multiple-modules")
 
     gradleRunner
-      .withArguments(":consumer:testDebugUnitTest", "-PpaparazziVersion=$VERSION", "--stacktrace")
+      .withArguments(":consumer:testDebugUnitTest", "--stacktrace")
       .runFixture(fixtureRoot) { build() }
 
     val testResults = File(
