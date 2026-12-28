@@ -100,7 +100,7 @@ public class AccessibilityRenderExtension : RenderExtension {
           windowOverlayDrawable.updateElements(windowElements)
           baseOverlayDrawable.updateElements(baseElements)
           // The legend lists every element, in the order the two-root collection produced them.
-          overlay.details.updateElements(windowElements + baseElements)
+          overlay.details.updateElements((windowElements + baseElements).distinct())
           true
         }
       }

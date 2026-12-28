@@ -48,17 +48,13 @@ internal fun Snapshot.toFileName(delimiter: String = "_", extension: String): St
   } else {
     ""
   }
-  if (invalidPrintableChars.matchesAnyOf(testName.methodName)) {
-    throw IllegalArgumentException("Generated method name contains invalid characters ('${testName.methodName}')")
+  return "${testName.fileStem(delimiter)}$formattedLabel.$extension"
+}
+
+internal fun TestName.fileStem(delimiter: String = "_"): String {
+  if (invalidPrintableChars.matchesAnyOf(methodName)) {
+    throw IllegalArgumentException("Generated method name contains invalid characters ('$methodName')")
   }
-  return buildString {
-    append(testName.packageName)
-    append(delimiter)
-    append(testName.className)
-    append(delimiter)
-    append(testName.methodName.replace("\\s".toRegex(), delimiter))
-    append(formattedLabel)
-    append(".")
-    append(extension)
-  }
+  val method = methodName.replace("\\s".toRegex(), delimiter)
+  return "$packageName$delimiter$className$delimiter$method"
 }

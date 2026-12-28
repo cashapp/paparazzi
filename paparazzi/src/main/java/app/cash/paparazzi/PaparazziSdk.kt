@@ -45,6 +45,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.cash.paparazzi.accessibility.AccessibilityElementCollector
+import app.cash.paparazzi.accessibility.AccessibilityFailureImage
 import app.cash.paparazzi.accessibility.AccessibilityFrame
 import app.cash.paparazzi.accessibility.AccessibilityHierarchyJsonSerializer
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
@@ -410,11 +411,12 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
           validateLayoutAccessibility(modifiedView, image)
         }
-        val snapshotImage = scaleImage(frameImage(image))
+        val framedImage = frameImage(image)
+        val snapshotImage = scaleImage(framedImage)
         if (accessibilityHandler == null) {
           onNewFrame(snapshotImage)
         } else {
-          handleSnapshotWithAccessibilityArtifact(accessibilityHandler, viewGroup.rootView, image, snapshotImage)
+          handleSnapshotWithAccessibilityArtifact(accessibilityHandler, viewGroup.rootView, framedImage, snapshotImage)
         }
       }
     } finally {
@@ -466,7 +468,9 @@ public class PaparazziSdk @JvmOverloads constructor(
         imageHeight = snapshot.height
       )
       val json = AccessibilityHierarchyJsonSerializer().toJson(frame)
-      handler.handleJsonArtifact(ACCESSIBILITY_HIERARCHY_ARTIFACT_NAME, json)
+      handler.handleJsonArtifact(ACCESSIBILITY_HIERARCHY_ARTIFACT_NAME, json) {
+        AccessibilityFailureImage.render(primaryRoot.context, render, frame)
+      }
     } catch (artifactFailure: Throwable) {
       if (imageMismatch == null) throw artifactFailure
       imageMismatch.addSuppressed(artifactFailure)

@@ -18,6 +18,7 @@ import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
 import java.io.File
+import javax.imageio.ImageIO
 
 @Suppress("ktlint:standard:max-line-length")
 class PaparazziPluginTest {
@@ -848,6 +849,47 @@ class PaparazziPluginTest {
       "VerifyTest",
       "delta-app.cash.paparazzi.plugin.test_VerifyTest_verify.png"
     )
+  }
+
+  @Test
+  fun verifyAccessibilityFailureNativeReport() {
+    val fixtureRoot = File("src/test/projects/jacoco")
+    val snapshots = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    File(fixtureRoot, "build").registerForDeletionOnExit()
+    val flags = arrayOf(
+      "-Papp.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true",
+      "-Papp.cash.paparazzi.reportType=native",
+      "--stacktrace"
+    )
+    val name = "app.cash.paparazzi.plugin.test_ComposeTest_compose"
+    val failures = File(fixtureRoot, "build/paparazzi/failures/debug")
+    val diagnostic = "artifacts/accessibility-hierarchy/images/$name/$name.png"
+
+    gradleRunner.withArguments("recordPaparazziDebug", *flags).runFixture(fixtureRoot) { build() }
+    val screenshot = File(snapshots, "images/$name.png")
+    val original = screenshot.readBytes()
+    assertThat(ImageIO.read(screenshot).height).isEqualTo(1000)
+    assertThat(File(failures, diagnostic).exists()).isFalse()
+
+    // The pixels still match. Only the hierarchy failure can produce an attachment.
+    val golden = File(snapshots, "artifacts/accessibility-hierarchy/$name.json")
+    golden.writeText(golden.readText().replace("Hello, Paparazzi", "Expected label"))
+    gradleRunner.withArguments("verifyPaparazziDebug", *flags).runFixture(fixtureRoot) { buildAndFail() }
+
+    assertThat(File(failures, "artifacts/accessibility-hierarchy/diff/$name.txt").readText()).contains("Artifact mismatch")
+    assertThat(File(failures, "delta-$name.png").exists()).isFalse()
+    assertAttachmentPublished(fixtureRoot, "ComposeTest", diagnostic)
+    val image = ImageIO.read(File(failures, diagnostic))
+    assertThat(image.width).isEqualTo(1080 * 2)
+    assertThat(image.height).isEqualTo(1920)
+    assertThat(screenshot.readBytes()).isEqualTo(original)
+
+    // Missing goldens fail both checks. The pixel failure stays primary and both images are attached.
+    assertThat(golden.delete()).isTrue()
+    assertThat(screenshot.delete()).isTrue()
+    gradleRunner.withArguments("verifyPaparazziDebug", *flags).runFixture(fixtureRoot) { buildAndFail() }
+    assertAttachmentPublished(fixtureRoot, "ComposeTest", "delta-$name.png")
+    assertAttachmentPublished(fixtureRoot, "ComposeTest", diagnostic)
   }
 
   @Test
@@ -2039,15 +2081,15 @@ class PaparazziPluginTest {
   private fun File.listFilesSorted() = listFiles()?.sortedBy { it.lastModified() }
 
   /**
-   * Asserts that [deltaName] was both written by Paparazzi and published as an attachment on
+   * Asserts that [imagePath] was both written by Paparazzi and published as an attachment on
    * [className]'s own report page. Checking per page rather than across the whole report means an
    * attachment landing on another test fails here; the report's own filenames are opaque hashes at
    * a depth that varies by test shape, so its pages have to be discovered rather than addressed.
    */
-  private fun assertAttachmentPublished(fixtureRoot: File, className: String, deltaName: String) {
-    assertThat(File(fixtureRoot, "build/paparazzi/failures/debug/$deltaName").exists()).isTrue()
+  private fun assertAttachmentPublished(fixtureRoot: File, className: String, imagePath: String) {
+    assertThat(File(fixtureRoot, "build/paparazzi/failures/debug/$imagePath").exists()).isTrue()
 
-    val attachmentImage = Regex("""<img src="[^"]*${Regex.escape(deltaName)}"""")
+    val attachmentImage = Regex("""<img src="[^"]*${Regex.escape(imagePath)}"""")
     val carrying = File(fixtureRoot, "build/reports/tests/testDebugUnitTest")
       .walkTopDown()
       .filter { it.isFile && it.extension == "html" }

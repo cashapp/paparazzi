@@ -365,6 +365,11 @@ A missing or mismatched golden fails verification. Inspect the captured JSON in
 and actual values in the neighboring `diff/` directory. Running tests in report mode writes
 JSON under `build/reports/paparazzi/debug/artifacts/accessibility-hierarchy/` without updating goldens.
 
+With `app.cash.paparazzi.reportType=native`, a missing or mismatched JSON golden also
+adds a PNG to the failing test's **Attachments** tab in the Gradle report. It shows the
+captured screen at full resolution with highlighted bounds and an accessibility legend.
+Paparazzi draws it only on failure, using the same frame that produced the JSON.
+
 This feature is off by default and requires Compose UI on the test runtime classpath,
 even for View snapshots. It works with the built-in snapshot handlers. GIFs (including
 single-frame GIFs) and snapshots using `AccessibilityRenderExtension` skip JSON generation.
