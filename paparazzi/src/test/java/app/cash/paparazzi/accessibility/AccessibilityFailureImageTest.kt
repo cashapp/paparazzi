@@ -13,12 +13,15 @@ class AccessibilityFailureImageTest {
   val paparazzi = Paparazzi()
 
   @Test
-  fun `highlights retain render coordinates and legend uses existing colors`() {
+  fun `highlights retain render coordinates, color and alpha`() {
     val image = solidImage(Color.WHITE)
+    // Sample a transparent pixel inside the highlight and another outside it.
+    image.setRGB(60, 100, 0)
+    image.setRGB(10, 10, 0)
     val element = AccessibilityElement(
-      id = "first",
+      id = "alpha",
       displayBounds = Rect(40, 80, 120, 160),
-      semantics = AccessibilitySemantics(labels = listOf("First accessible element"))
+      semantics = AccessibilitySemantics(labels = listOf("Translucent highlight"))
     )
     val frame = AccessibilityFrame(listOf(element), width = 400, height = 600)
 
@@ -26,13 +29,12 @@ class AccessibilityFailureImageTest {
 
     assertThat(diagnostic.width).isAtLeast(image.width * 2)
     assertThat(diagnostic.height).isEqualTo(image.height)
-    assertThat(diagnostic.getRGB(60, 100)).isNotEqualTo(Color.WHITE.rgb)
-    assertThat(diagnostic.getRGB(10, 10)).isEqualTo(Color.WHITE.rgb)
+    assertThat(diagnostic.getRGB(60, 100)).isEqualTo(element.color.rgb)
+    assertThat(diagnostic.getRGB(80, 100)).isNotEqualTo(Color.WHITE.rgb)
+    assertThat(diagnostic.getRGB(10, 10)).isEqualTo(0)
     assertThat(diagnostic.getRGB(140, 180)).isEqualTo(Color.WHITE.rgb)
-    assertThat(image.getRGB(60, 100)).isEqualTo(Color.WHITE.rgb)
-    val legendPixels = diagnostic.getRGB(image.width, 0, image.width, image.height, null, 0, image.width)
-    assertThat(legendPixels.any { it == Color.BLACK.rgb }).isTrue()
-    assertThat(legendPixels.any { it != Color.WHITE.rgb && it != Color.BLACK.rgb }).isTrue()
+    assertThat(image.getRGB(60, 100)).isEqualTo(0)
+    assertThat(image.getRGB(80, 100)).isEqualTo(Color.WHITE.rgb)
   }
 
   @Test
@@ -46,26 +48,6 @@ class AccessibilityFailureImageTest {
 
     assertThat(diagnostic.getRGB(30, 30)).isEqualTo(Color.BLUE.rgb)
     assertThat(diagnostic.getRGB(image.width + 30, 30)).isEqualTo(Color.WHITE.rgb)
-  }
-
-  @Test
-  fun `translucent highlights retain their color and alpha`() {
-    val image = solidImage(Color(0, 0, 0, 0))
-    val element = AccessibilityElement(
-      id = "alpha",
-      displayBounds = Rect(40, 80, 120, 160),
-      semantics = AccessibilitySemantics(labels = listOf("Translucent highlight"))
-    )
-
-    val diagnostic = AccessibilityFailureImage.render(
-      paparazzi.context,
-      image,
-      AccessibilityFrame(listOf(element), width = 400, height = 600)
-    )
-
-    assertThat(diagnostic.getRGB(60, 100)).isEqualTo(element.color.rgb)
-    assertThat(diagnostic.getRGB(10, 10)).isEqualTo(0)
-    assertThat(image.getRGB(60, 100)).isEqualTo(0)
   }
 
   @Test

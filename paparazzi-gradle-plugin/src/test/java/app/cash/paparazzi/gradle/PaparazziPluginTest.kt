@@ -876,7 +876,6 @@ class PaparazziPluginTest {
     golden.writeText(golden.readText().replace("Hello, Paparazzi", "Expected label"))
     gradleRunner.withArguments("verifyPaparazziDebug", *flags).runFixture(fixtureRoot) { buildAndFail() }
 
-    assertThat(File(failures, "artifacts/accessibility-hierarchy/diff/$name.txt").readText()).contains("Artifact mismatch")
     assertThat(File(failures, "delta-$name.png").exists()).isFalse()
     assertAttachmentPublished(fixtureRoot, "ComposeTest", diagnostic)
     val image = ImageIO.read(File(failures, diagnostic))

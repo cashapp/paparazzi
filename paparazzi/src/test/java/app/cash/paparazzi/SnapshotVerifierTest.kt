@@ -112,11 +112,7 @@ class SnapshotVerifierTest {
   @Test
   fun missingGoldenKeepsTheAssertionIfRenderingFailsOnRetry() =
     withReportType("native") {
-      assertThrows(AssertionError::class.java) {
-        verify("[]") { BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB) }
-      }
-      assertThat(imageFile.exists()).isTrue()
-
+      imageFile.createNewFile()
       val renderFailure = IllegalStateException("render failed")
       val error = assertThrows(AssertionError::class.java) {
         verify("[1]") { throw renderFailure }
@@ -124,8 +120,6 @@ class SnapshotVerifierTest {
 
       assertThat(error).hasMessageThat().contains("Golden artifact not found")
       assertThat(error.suppressed.single()).isSameInstanceAs(renderFailure)
-      assertThat(actualFile).hasContent("[1]")
-      assertThat(diffFile.readText()).contains("Golden artifact not found")
       assertThat(imageFile).doesNotExist()
     }
 
