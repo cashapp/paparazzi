@@ -26,14 +26,11 @@ import java.io.File
 /**
  * Wraps the [EngineExecutionListener] passed in by JUnit Platform.
  *
- * On `executionFinished` for leaf test descriptors, scans Paparazzi's failure
- * directory for diff and accessibility images produced during the test method and emits each
- * one as a [FileEntry] attachment on that test descriptor. Diff files are
- * discovered by filesystem convention: Paparazzi writes them to
- * `paparazzi.failures.dir` with names of the form
- * `delta-<packageName>_<simpleClassName>_<methodName>[_<label>].png`. The class comes from the
- * descriptor's [MethodSource], the method name from [methodNameOf]. Accessibility
- * images are grouped by test, with one file per snapshot in the test directory.
+ * On `executionFinished` for leaf tests, publishes pixel diffs and, for failed tests,
+ * accessibility diagnostics as [FileEntry] attachments. Paparazzi writes these PNGs to
+ * `paparazzi.failures.dir` with a `delta-` or `accessibility-` prefix followed by
+ * `<packageName>_<simpleClassName>_<methodName>[_<label>].png`. The class comes from
+ * the descriptor's [MethodSource], the method name from [methodNameOf].
  *
  * All other events are forwarded to the delegate unchanged.
  */
@@ -82,28 +79,26 @@ internal class PaparazziExecutionListener(
     val methodName = methodNameOf(testDescriptor, source).replace(WHITESPACE, "_")
 
     val testName = "${packageName}_${simpleClassName}_$methodName"
-    val prefix = "delta-$testName"
-
-    fun publish(file: File) {
-      delegate.fileEntryPublished(testDescriptor, FileEntry.from(file.toPath(), "image/png"))
+    val prefixes = buildList {
+      add("delta-$testName")
+      if (result.status == TestExecutionResult.Status.FAILED) add("accessibility-$testName")
     }
 
     failureDir.listFiles()
       ?.filter { file ->
         val name = file.name
-        if (!name.startsWith(prefix) || !name.endsWith(".png")) return@filter false
+        val prefix = prefixes.firstOrNull { name.startsWith(it) } ?: return@filter false
+        if (!name.endsWith(".png") || !file.isFile) return@filter false
         // '.' when unlabelled, '_' before a label; a '_' inside the method name over-matches.
         val boundary = name.getOrNull(prefix.length)
         boundary == '.' || boundary == '_'
       }
-      ?.forEach(::publish)
-
-    if (result.status != TestExecutionResult.Status.FAILED) return
-
-    // Match the whole test name so a label cannot be mistaken for part of another method's name.
-    File(failureDir, "artifacts/accessibility-hierarchy/images/$testName").listFiles()
-      ?.filter { it.isFile && it.extension == "png" }
-      ?.forEach(::publish)
+      ?.forEach { file ->
+        delegate.fileEntryPublished(
+          testDescriptor,
+          FileEntry.from(file.toPath(), "image/png")
+        )
+      }
   }
 
   private companion object {

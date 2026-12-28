@@ -95,8 +95,8 @@ public class SnapshotVerifier @JvmOverloads constructor(
         val artifactDir = File(failureDir, "artifacts/$name")
         val actualFile = File(artifactDir, "actual/${goldenFile.name}")
         val diffFile = File(artifactDir, "diff/${goldenFile.nameWithoutExtension}.txt")
+        val imageFile = File(failureDir, "accessibility-${expected.name}")
 
-        val imageFile = File(artifactDir, "images/${snapshot.testName.fileStem()}/${expected.name}")
         if (expectedContent != null && jsonMatches(expectedContent, content)) {
           actualFile.delete()
           diffFile.delete()
@@ -129,7 +129,6 @@ public class SnapshotVerifier @JvmOverloads constructor(
         if (failureImage != null && System.getProperty("paparazzi.reportType") == "native") {
           try {
             val image = failureImage()
-            imageFile.parentFile.mkdirs()
             check(ImageIO.write(image, "png", imageFile)) { "No PNG writer available for $imageFile" }
           } catch (imageFailure: Throwable) {
             imageFile.delete()

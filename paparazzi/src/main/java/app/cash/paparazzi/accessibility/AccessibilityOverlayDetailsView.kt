@@ -30,8 +30,12 @@ import app.cash.paparazzi.accessibility.RenderSettings.toColorInt
 import java.lang.Float.max
 import kotlin.math.ceil
 
-internal class AccessibilityOverlayDetailsView(context: Context) : FrameLayout(context) {
-  private var accessibilityElements: List<AccessibilityElement> = emptyList()
+internal class AccessibilityOverlayDetailsView(
+  context: Context,
+  preserveDuplicates: Boolean = false
+) : FrameLayout(context) {
+  private val accessibilityElements: MutableCollection<AccessibilityElement> =
+    if (preserveDuplicates) mutableListOf() else mutableSetOf()
   private val paint = Paint().apply {
     isAntiAlias = true
     style = Paint.Style.FILL
@@ -53,8 +57,9 @@ internal class AccessibilityOverlayDetailsView(context: Context) : FrameLayout(c
     setBackgroundColor(RenderSettings.DEFAULT_DESCRIPTION_BACKGROUND_COLOR.toColorInt())
   }
 
-  fun updateElements(elements: List<AccessibilityElement>) {
-    accessibilityElements = elements
+  fun updateElements(elements: Collection<AccessibilityElement>) {
+    accessibilityElements.clear()
+    accessibilityElements += elements
     invalidate()
   }
 

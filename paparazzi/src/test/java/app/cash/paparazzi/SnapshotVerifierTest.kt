@@ -28,8 +28,7 @@ class SnapshotVerifierTest {
   private val artifactDir get() = File(failures, "artifacts/$artifactName")
   private val actualFile get() = File(artifactDir, "actual/$snapshotFile")
   private val diffFile get() = File(artifactDir, "diff/${goldenFile.nameWithoutExtension}.txt")
-  private val imageFile
-    get() = File(artifactDir, "images/app.cash.paparazzi_VerifyTest_verify/${goldenFile.nameWithoutExtension}.png")
+  private val imageFile get() = File(failures, "accessibility-${goldenFile.nameWithoutExtension}.png")
 
   @Before
   fun setUp() {

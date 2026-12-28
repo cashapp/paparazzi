@@ -13,7 +13,9 @@ internal object AccessibilityFailureImage {
   fun render(context: Context, image: BufferedImage, frame: AccessibilityFrame): BufferedImage {
     // Cropped snapshots can be smaller than a single legend row.
     val legendWidth = maxOf(image.width, ceil(200 * context.resources.displayMetrics.density).toInt())
-    val legend = AccessibilityOverlayDetailsView(context).apply { updateElements(frame.elements) }
+    val legend = AccessibilityOverlayDetailsView(context, preserveDuplicates = true).apply {
+      updateElements(frame.elements)
+    }
     val height = maxOf(image.height, legend.contentHeightForWidth(legendWidth))
     legend.layout(0, 0, legendWidth, height)
 

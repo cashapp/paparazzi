@@ -863,7 +863,7 @@ class PaparazziPluginTest {
     )
     val name = "app.cash.paparazzi.plugin.test_ComposeTest_compose"
     val failures = File(fixtureRoot, "build/paparazzi/failures/debug")
-    val diagnostic = "artifacts/accessibility-hierarchy/images/$name/$name.png"
+    val diagnostic = "accessibility-$name.png"
 
     gradleRunner.withArguments("recordPaparazziDebug", *flags).runFixture(fixtureRoot) { build() }
     val screenshot = File(snapshots, "images/$name.png")
