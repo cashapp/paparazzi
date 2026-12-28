@@ -343,6 +343,52 @@ paparazzi.snapshot {
 }
 ```
 
+Accessibility JSON goldens
+-------
+
+A change to a button's accessibility label can leave every pixel unchanged. To catch
+changes like this in regular screenshot tests, enable accessibility goldens in
+`gradle.properties` with the following setting.
+
+```properties
+app.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true
+```
+
+1. Run `./gradlew recordPaparazziDebug`. Each still snapshot gets a JSON file in
+   `src/test/snapshots/artifacts/accessibility-hierarchy/` with the same base name as its PNG.
+2. Review and commit both files.
+3. Run `./gradlew verifyPaparazziDebug`. Verification ignores whitespace and object key order.
+   Array order matters, so a change in traversal order can fail the test.
+
+A missing or mismatched golden fails verification. Inspect the captured JSON in
+`build/paparazzi/failures/debug/artifacts/accessibility-hierarchy/actual/` and the expected
+and actual values in the neighboring `diff/` directory. Running tests in report mode writes
+JSON under `build/reports/paparazzi/debug/artifacts/accessibility-hierarchy/` without updating goldens.
+
+This feature is off by default. It works with the built-in snapshot handlers for Views and
+Compose. GIFs (including single-frame GIFs) and snapshots using `AccessibilityRenderExtension`
+skip JSON generation. `deletePaparazziSnapshots` and `cleanRecordPaparazziDebug` remove JSON
+goldens even when the flag is off.
+
+### Reading schema v1
+
+Each file contains one frame. Its `elements` array preserves duplicate labels and lists
+attached windows before the main window. An empty hierarchy still has a frame with
+`"elements": []`. For example, a Compose button with an unlabeled click action can produce
+the following entry.
+
+```json
+{
+  "bounds": { "left": 12, "top": 24, "right": 132, "bottom": 72 },
+  "semantics": { "labels": ["Pay"], "role": "Button", "onClick": {} }
+}
+```
+
+Bounds are pixels relative to the top-left of the unscaled render canvas. To locate an
+element on the PNG, multiply horizontal coordinates by `imageWidth / renderWidth` and
+vertical coordinates by `imageHeight / renderHeight` using floating-point division.
+Use separate ratios because the image dimensions are rounded to whole pixels.
+
 Things to Look For
 -------
 

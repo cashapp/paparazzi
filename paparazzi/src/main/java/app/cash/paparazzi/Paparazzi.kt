@@ -19,10 +19,8 @@ import android.content.Context
 import android.content.res.Resources
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup.LayoutParams
 import androidx.annotation.LayoutRes
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.ComposeView
 import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import org.junit.rules.TestRule
 import org.junit.runner.Description
@@ -142,17 +140,14 @@ public class Paparazzi @JvmOverloads constructor(
   public fun <V : View> inflate(@LayoutRes layoutId: Int): V = sdk.inflate(layoutId)
 
   public fun snapshot(name: String? = null, composable: @Composable () -> Unit) {
-    createFrameHandler(name).use { handler ->
-      frameHandler = handler
-      sdk.snapshot(composable)
-    }
+    snapshot(sdk.createComposeView(composable), name)
   }
 
   @JvmOverloads
   public fun snapshot(view: View, name: String? = null, offsetMillis: Long = 0L) {
     createFrameHandler(name).use { handler ->
       frameHandler = handler
-      sdk.snapshot(view, offsetMillis)
+      sdk.snapshot(view, offsetMillis, handler as? ArtifactFrameHandler)
     }
   }
 
@@ -163,16 +158,7 @@ public class Paparazzi @JvmOverloads constructor(
     fps: Int = 30,
     composable: @Composable () -> Unit
   ) {
-    gif(
-      view = ComposeView(context).apply {
-        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-        setContent(composable)
-      },
-      name = name,
-      start = start,
-      end = end,
-      fps = fps
-    )
+    gif(sdk.createComposeView(composable), name, start, end, fps)
   }
 
   @JvmOverloads
