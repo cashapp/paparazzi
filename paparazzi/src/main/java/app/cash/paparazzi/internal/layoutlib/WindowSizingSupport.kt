@@ -53,6 +53,11 @@ internal object WindowSizingSupport {
     val vertical = params.renderingMode.vertAction
     if (horizontal == SizeAction.SHRINK || vertical == SizeAction.SHRINK) {
       for (window in sessionWindows(baseWindow)) {
+        // Let Layoutlib position the keyboard after sizing the canvas. Traversing it here
+        // can leave it anchored to the bottom of the initial 1×1 canvas.
+        val attrs = window.layoutParams as? WindowManager.LayoutParams
+        if (attrs?.type == WindowManager.LayoutParams.TYPE_INPUT_METHOD) continue
+
         val viewRoot = window.parent as? ViewRootImpl ?: continue
         ViewRootImpl_Accessor.performTraversals(viewRoot)
         if (horizontal == SizeAction.SHRINK) width = maxOf(width, window.measuredWidth)
