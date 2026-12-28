@@ -27,6 +27,6 @@ class RecordTest {
   @Test
   fun record() {
     paparazzi.snapshot(LinearLayout(paparazzi.context))
-    paparazzi.snapshot(LinearLayout(paparazzi.context).apply { contentDescription = "Pay" }, "label")
+    paparazzi.snapshot(LinearLayout(paparazzi.context), "label")
   }
 }

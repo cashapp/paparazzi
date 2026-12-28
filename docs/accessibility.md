@@ -365,9 +365,10 @@ A missing or mismatched golden fails verification. Inspect the captured JSON in
 and actual values in the neighboring `diff/` directory. Running tests in report mode writes
 JSON under `build/reports/paparazzi/debug/artifacts/accessibility-hierarchy/` without updating goldens.
 
-This feature is off by default. It works with the built-in snapshot handlers for Views and
-Compose. GIFs (including single-frame GIFs) and snapshots using `AccessibilityRenderExtension`
-skip JSON generation. `deletePaparazziSnapshots` and `cleanRecordPaparazziDebug` remove JSON
+This feature is off by default and requires Compose UI on the test runtime classpath,
+even for View snapshots. It works with the built-in snapshot handlers. GIFs (including
+single-frame GIFs) and snapshots using `AccessibilityRenderExtension` skip JSON generation.
+`deletePaparazziSnapshots` and `cleanRecordPaparazziDebug` remove JSON
 goldens even when the flag is off.
 
 ### Reading schema v1

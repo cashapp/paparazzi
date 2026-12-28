@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.core.view.isVisible
-import app.cash.paparazzi.PaparazziSdk
 
 /**
  * Collects accessibility metadata from a rendered Paparazzi view hierarchy.
@@ -52,12 +51,7 @@ internal class AccessibilityElementCollector {
       AccessibilityElement.fromView(this, bounds)?.let(processElement)
     }
 
-    // Keep AbstractComposeView out of class initialization. It loads View before interception under JaCoCo.
-    val composeViewRoot = if (PaparazziSdk.hasComposeRuntime) {
-      (this as? AbstractComposeView)?.getChildAt(0) as? ViewRootForTest
-    } else {
-      null
-    }
+    val composeViewRoot = (this as? AbstractComposeView)?.getChildAt(0) as? ViewRootForTest
     // Another window can trigger collection before this Compose root is attached. Its merged
     // semantics root is not ready yet; leave it for a subsequent collection after attachment.
     if (composeViewRoot != null && composeViewRoot.view.isAttachedToWindow) {

@@ -452,39 +452,6 @@ class PaparazziPluginTest {
   }
 
   @Test
-  fun accessibilityHierarchyArtifactsWithoutCompose() {
-    val fixtureRoot = File("src/test/projects/record-mode")
-    val snapshots = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
-    val flag = "-Papp.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true"
-    val name = "app.cash.paparazzi.plugin.test_RecordTest_record_label"
-    val golden = File(snapshots, "artifacts/accessibility-hierarchy/$name.json")
-
-    gradleRunner.withArguments("recordPaparazziDebug", flag, "--stacktrace")
-      .runFixture(fixtureRoot) { build() }
-
-    val original = golden.readText()
-    assertThat(original).contains("\"Pay\"")
-    assertThat(File(snapshots, "images/$name.png").exists()).isTrue()
-
-    gradleRunner.withArguments("verifyPaparazziDebug", flag, "--stacktrace")
-      .runFixture(fixtureRoot) { build() }
-
-    // Only the accessibility label changes. The screenshot still matches.
-    golden.writeText(original.replace("Pay", "Send"))
-    val result = gradleRunner.withArguments("verifyPaparazziDebug", flag, "--stacktrace")
-      .runFixture(fixtureRoot) { buildAndFail() }
-    assertThat(result.task(":testDebugUnitTest")!!.outcome).isEqualTo(TaskOutcome.FAILED)
-    val failures = File(fixtureRoot, "build/paparazzi/failures/debug/artifacts/accessibility-hierarchy")
-      .registerForDeletionOnExit()
-    assertThat(File(failures, "actual/$name.json").readText()).isEqualTo(original)
-    assertThat(File(failures, "diff/$name.txt").readText()).contains("Artifact mismatch")
-
-    gradleRunner.withArguments("cleanRecordPaparazziDebug", flag, "--stacktrace")
-      .runFixture(fixtureRoot) { build() }
-    assertThat(golden.readText()).isEqualTo(original)
-  }
-
-  @Test
   fun recordAllVariants() {
     val fixtureRoot = File("src/test/projects/record-mode")
     File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
@@ -1935,16 +1902,42 @@ class PaparazziPluginTest {
   @Test
   fun accessibilityHierarchyArtifactsWithComposeAndJacoco() {
     val fixtureRoot = File("src/test/projects/jacoco")
-    val name = "app.cash.paparazzi.plugin.test_ComposeTest_compose.json"
-    val artifact = "artifacts/accessibility-hierarchy/$name"
+    val flag = "-Papp.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true"
+    val name = "app.cash.paparazzi.plugin.test_ComposeTest_compose"
+    val artifact = "artifacts/accessibility-hierarchy/$name.json"
     val report = File(fixtureRoot, "build/reports/paparazzi/debug").registerForDeletionOnExit()
+    val snapshots = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
+    val golden = File(snapshots, artifact)
 
-    gradleRunner
-      .withArguments("testDebug", "-Papp.cash.paparazzi.accessibility.hierarchy.artifacts.enabled=true", "--stacktrace")
+    gradleRunner.withArguments("testDebug", flag, "--stacktrace")
       .runFixture(fixtureRoot) { build() }
 
-    assertThat(File(report, artifact).readText()).contains("\"Hello, Paparazzi\"")
-    assertThat(File(fixtureRoot, "src/test/snapshots/$artifact").exists()).isFalse()
+    val original = File(report, artifact).readText()
+    assertThat(original).contains("\"Hello, Paparazzi\"")
+    assertThat(golden.exists()).isFalse()
+
+    gradleRunner.withArguments("recordPaparazziDebug", flag, "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(golden.readText()).isEqualTo(original)
+    assertThat(File(snapshots, "images/$name.png").exists()).isTrue()
+
+    gradleRunner.withArguments("verifyPaparazziDebug", flag, "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    // Only the accessibility label changes. The screenshot still matches.
+    golden.writeText(original.replace("Hello, Paparazzi", "Hello, Android"))
+    val result = gradleRunner.withArguments("verifyPaparazziDebug", flag, "--stacktrace")
+      .runFixture(fixtureRoot) { buildAndFail() }
+    assertThat(result.task(":testDebugUnitTest")!!.outcome).isEqualTo(TaskOutcome.FAILED)
+    val failures = File(fixtureRoot, "build/paparazzi/failures/debug/artifacts/accessibility-hierarchy")
+      .registerForDeletionOnExit()
+    assertThat(File(failures, "actual/$name.json").readText()).isEqualTo(original)
+    assertThat(File(failures, "diff/$name.txt").readText()).contains("Artifact mismatch")
+
+    gradleRunner.withArguments("cleanRecordPaparazziDebug", flag, "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+    assertThat(golden.readText()).isEqualTo(original)
   }
 
   @Test

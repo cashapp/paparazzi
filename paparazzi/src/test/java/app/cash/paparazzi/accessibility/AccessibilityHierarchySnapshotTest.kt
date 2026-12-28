@@ -4,6 +4,7 @@ import android.app.Dialog
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.PopupWindow
@@ -61,6 +62,30 @@ class AccessibilityHierarchySnapshotTest {
       assertThat(handler.artifacts).hasSize(2)
       assertThat(handler.artifacts.first().labels()).containsExactly("Dialog", "Popup", "Primary").inOrder()
       assertThat(handler.artifacts.last().labels()).containsExactly("Primary")
+    }
+
+  @Test
+  fun `window roots are collected once regardless of child count`() =
+    withArtifacts {
+      val context = paparazzi.context
+      val windowManager = context.getSystemService(WindowManager::class.java)
+      val windows = listOf(
+        View(context).apply { contentDescription = "Leaf" },
+        FrameLayout(context).apply { contentDescription = "Empty" },
+        FrameLayout(context).apply {
+          addView(TextView(context).apply { text = "First" })
+          addView(TextView(context).apply { text = "Second" })
+        }
+      )
+      try {
+        windows.forEach { windowManager.addView(it, WindowManager.LayoutParams()) }
+        paparazzi.snapshot(TextView(context).apply { text = "Primary" })
+      } finally {
+        windows.filter { it.parent != null }.forEach(windowManager::removeViewImmediate)
+      }
+
+      assertThat(handler.artifacts.single().labels())
+        .containsExactly("Leaf", "Empty", "First", "Second", "Primary").inOrder()
     }
 
   @Test

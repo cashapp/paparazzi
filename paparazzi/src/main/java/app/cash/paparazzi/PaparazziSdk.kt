@@ -48,6 +48,7 @@ import app.cash.paparazzi.accessibility.AccessibilityElementCollector
 import app.cash.paparazzi.accessibility.AccessibilityFrame
 import app.cash.paparazzi.accessibility.AccessibilityHierarchyJsonSerializer
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
+import app.cash.paparazzi.accessibility.getWindowViews
 import app.cash.paparazzi.agent.InterceptorRegistrar
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
@@ -456,11 +457,7 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
 
     try {
-      // Layoutlib can include the primary window in systemRootViews. Visit it once, after overlays.
-      val roots = bridgeRenderSession.systemRootViews
-        .map { (it.viewObject as View).rootView }
-        .distinct()
-        .filterNot { it === primaryRoot } + primaryRoot
+      val roots = primaryRoot.context.getWindowViews().filterNot { it === primaryRoot } + primaryRoot
       val frame = AccessibilityFrame(
         elements = AccessibilityElementCollector().collect(roots),
         width = render.width,
@@ -761,7 +758,7 @@ public class PaparazziSdk @JvmOverloads constructor(
       Handler.getMain().asCoroutineDispatcher("Paparazzi-Main")
     }
 
-    internal val hasComposeRuntime: Boolean = isPresentInClasspath(
+    private val hasComposeRuntime: Boolean = isPresentInClasspath(
       "androidx.compose.runtime.snapshots.SnapshotKt",
       "androidx.compose.ui.platform.AndroidUiDispatcher"
     )
