@@ -525,15 +525,19 @@ public class PaparazziPlugin @Inject constructor(
     condition.filter { it }.flatMap { this }
 
   private fun Project.snapshotDir(testVariant: UnitTest): Provider<Directory> {
-    val sources = testVariant.sources.kotlin?.all
-      ?: testVariant.sources.java?.all
+    val sources = testVariant.sources.kotlin
+      ?: testVariant.sources.java
       ?: error("No Kotlin or Java sources on ${testVariant.name}")
     val projectDirectory = layout.projectDirectory
-    return sources.map { dirs ->
-      val sourceSetRoot = dirs.firstOrNull()?.asFile?.parentFile
-        ?: error("No source dirs registered for ${testVariant.name}")
-      projectDirectory.dir(sourceSetRoot.path).dir("snapshots")
-    }
+    return sources.static
+      .map { dirs -> dirs.ifEmpty { null } }
+      // KMP host tests only expose their test source directories through `all`.
+      .orElse(sources.all)
+      .map { dirs ->
+        val sourceSetRoot = dirs.firstOrNull()?.asFile?.parentFile
+          ?: error("No source dirs registered for ${testVariant.name}")
+        projectDirectory.dir(sourceSetRoot.path).dir("snapshots")
+      }
   }
 
   private fun Project.isInternal(): Boolean = providers.gradleProperty("app.cash.paparazzi.internal").orNull == "true"

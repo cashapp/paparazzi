@@ -409,6 +409,18 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun configurationCacheWorksWithGeneratedTestSources() {
+    val fixtureRoot = File("src/test/projects/configuration-cache-generated-sources")
+
+    val result = gradleRunner
+      .withArguments("cleanRecordPaparazziDebug", "--configuration-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":deleteDebugPaparazziSnapshots")).isNotNull()
+    assertThat(result.task(":recordPaparazziDebug")).isNotNull()
+  }
+
+  @Test
   fun isolatedProjects() {
     val fixtureRoot = File("src/test/projects/resource-multi-module")
 
