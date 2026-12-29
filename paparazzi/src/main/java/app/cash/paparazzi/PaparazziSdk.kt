@@ -651,8 +651,13 @@ public class PaparazziSdk @JvmOverloads constructor(
      * Process-wide because HWUI's render thread is: its TimeLord ignores any vsync that isn't later
      * than the last one it accepted, from any session, so a per-[PaparazziSdk] counter would freeze
      * render-thread animations after an earlier test advanced it.
+     *
+     * AndroidComposeView resets its window transform cache timestamp to zero during layout.
+     * At animation time zero it would reuse the initial Offset.Infinite for positionOnScreen().
+     * Layoutlib avoids this with a session offset (2cb8f1ab70). We reset that offset, so
+     * start vsync at the first nonzero millisecond without advancing simulated uptime.
      */
-    private var vsyncNanos = 0L
+    private var vsyncNanos = TimeUnit.MILLISECONDS.toNanos(1L)
 
     private var lastFrameTimeNanos = 0L
 
