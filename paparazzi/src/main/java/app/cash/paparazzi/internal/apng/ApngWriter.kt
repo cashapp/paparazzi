@@ -65,7 +65,11 @@ internal class ApngWriter(
   private var sequenceNumber = 1
   internal var frameCount = 0
 
-  fun writeImage(image: BufferedImage) {
+  private var hierarchy: String? = null
+
+  fun writeImage(image: BufferedImage, hierarchy: String? = null) {
+    require(hierarchy == null || (fps == -1 && frameCount == 0))
+    this.hierarchy = hierarchy
     if (frameCount == 0) {
       firstFrame = image.copy() // Defensive copy
     } else {
@@ -93,6 +97,9 @@ internal class ApngWriter(
       writePngSignature()
       val firstFrameResized = firstFrame.resize(maxWidth, maxHeight)
       writeIHDR(firstFrameResized)
+      hierarchy?.let { json ->
+        writeChunk(Header.ITXT) { PngHierarchy.write(this, json) }
+      }
       if (frameCount > 1) {
         writeACTL(frameCount, 0)
         writeFCTL(0, Rectangle(maxWidth, maxHeight))

@@ -55,7 +55,8 @@ internal object ImageUtils {
     image: BufferedImage,
     maxPercentDifferent: Double,
     failureDir: File,
-    differ: Differ
+    differ: Differ,
+    hierarchy: String? = null
   ) {
     if (goldenImage.hasSamePixels(image)) return
     val (deltaImage, percentDifference) = compareImages(goldenImage, image, differ)
@@ -122,7 +123,7 @@ internal object ImageUtils {
           throw IllegalStateException("Unable to delete $actualOutput")
         }
       }
-      ApngWriter(actualOutput.path.toPath(), fps = -1).use { it.writeImage(image) }
+      ApngWriter(actualOutput.path.toPath(), fps = -1).use { it.writeImage(image, hierarchy) }
       error += "Thumbnail for current rendering stored at file://" + actualOutput.path
       error += "\nRun the following command to accept the changes:\n"
       error += "mv ${actualOutput.absolutePath} ${File(relativePath).absolutePath}"

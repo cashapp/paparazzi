@@ -20,6 +20,7 @@ import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziJson
 import app.cash.paparazzi.internal.apng.ApngReader
 import app.cash.paparazzi.internal.apng.ApngWriter
+import app.cash.paparazzi.internal.apng.PngHierarchy
 import app.cash.paparazzi.internal.hasSamePixels
 import com.google.common.base.CharMatcher
 import com.google.common.io.Files
@@ -94,16 +95,19 @@ public class HtmlReportWriter @JvmOverloads constructor(
   }
 
   override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int): FrameHandler {
-    return object : FrameHandler {
+    return object : HierarchyFrameHandler {
       val snapshotDir = if (fps == -1) imagesDirectory else videosDirectory
       val goldenDir = if (fps == -1) goldenImagesDirectory else goldenVideosDirectory
       val hashes = mutableListOf<String>()
       val snapshotTmpFile = File(snapshotDir, snapshot.toFileName(extension = "temp.png"))
       val writer = ApngWriter(snapshotTmpFile.path.toPath(), fps)
 
-      override fun handle(image: BufferedImage) {
-        writer.writeImage(image)
-        hashes += hash(image)
+      private var hierarchy: String? = null
+
+      override fun handle(image: BufferedImage, hierarchy: String?) {
+        writer.writeImage(image, hierarchy)
+        this.hierarchy = hierarchy
+        hashes += hash(image, hierarchy)
       }
 
       override fun close() {
@@ -117,7 +121,10 @@ public class HtmlReportWriter @JvmOverloads constructor(
 
         if (isRecording) {
           val goldenFile = File(goldenDir, snapshot.toFileName("_", "png"))
-          if (!overwriteOnMaxPercentDifference || !goldenFile.exists()) {
+          // A semantic change records the whole frame even if the pixel delta is below threshold.
+          if (!overwriteOnMaxPercentDifference || !goldenFile.exists() ||
+            (hierarchy?.let { PngHierarchy.mismatch(goldenFile, it) } != null)
+          ) {
             snapshotFile.copyTo(target = goldenFile, overwrite = true)
           } else if (fps != -1) {
             if (apngExceedsThreshold(snapshotFile, goldenFile)) {
@@ -157,10 +164,11 @@ public class HtmlReportWriter @JvmOverloads constructor(
     return false
   }
 
-  /** Returns a SHA-1 hash of the pixels of [image]. */
-  private fun hash(image: BufferedImage): String {
+  /** Returns a SHA-1 hash of the pixels of [image] and any embedded hierarchy. */
+  private fun hash(image: BufferedImage, hierarchy: String?): String {
     val hashingSink = HashingSink.sha1(blackholeSink())
     hashingSink.buffer().use { sink ->
+      if (hierarchy != null) sink.writeUtf8(hierarchy)
       sink.writeInt(image.width)
       sink.writeInt(image.height)
       for (y in 0 until image.height) {

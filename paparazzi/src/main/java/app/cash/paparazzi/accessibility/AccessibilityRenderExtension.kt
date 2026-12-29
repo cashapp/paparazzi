@@ -171,16 +171,13 @@ public class AccessibilityRenderExtension : RenderExtension {
       window.context.getSystemService(WindowManager::class.java).updateViewLayout(window, params)
     }
   }
+}
 
-  /**
-   * The window root views belonging to this render session, sorted by window type, which is the
-   * order layoutlib composites them in.
-   */
-  private fun Context.getWindowViews(): List<View> {
-    val session = BridgeContext.getBaseContext(this)
-    return WindowManagerGlobal.getInstance()
-      .windowViews
-      .filter { BridgeContext.getBaseContext(it.context) == session }
-      .sortedBy { (it.layoutParams as? WindowManager.LayoutParams)?.type ?: Int.MIN_VALUE }
-  }
+/** Returns the window roots for this render session in Layoutlib's compositing order. */
+internal fun Context.getWindowViews(): List<View> {
+  val session = BridgeContext.getBaseContext(this)
+  return WindowManagerGlobal.getInstance()
+    .windowViews
+    .filter { BridgeContext.getBaseContext(it.context) == session }
+    .sortedBy { (it.layoutParams as? WindowManager.LayoutParams)?.type ?: Int.MIN_VALUE }
 }

@@ -3,6 +3,33 @@ Accessibility Snapshots
 
 The `AccessibilityRenderExtension` allows accessibility properties to be visually checked alongside a snapshot of the UI under test. Like regular Paparazzi tests, tests using the `AccessibilityRenderExtension` provide a way to compare changes that update accessibility handling to "golden snapshots" that have been recorded previously. This can help catch regressions to accessibility support. The `AccessibilityRenderExtension` does **not** inform developers whether or not the accessibility properties and their content are appropriate for the specific use case of your UI. That is up to the developer writing the test to understand within the context of the UI under test (see below for some tips on how to verify this).
 
+Embedded accessibility data (prototype)
+---------------------------------------
+
+To compare accessibility data in ordinary still snapshots, set this property in `gradle.properties`.
+
+```properties
+app.cash.paparazzi.accessibility.embedded=true
+```
+
+Run `./gradlew recordPaparazziDebug` once to populate existing goldens and commit the updated PNGs.
+Then run `./gradlew verifyPaparazziDebug`. A missing or changed hierarchy fails verification even
+when the pixels match. The failure directory contains the actual PNG with its hierarchy.
+When the pixels also fail, the image assertion retains the hierarchy failure as a suppressed exception.
+Recording a hierarchy change updates the entire PNG even with `overwriteOnMaxPercentDifference` enabled.
+
+The built-in Paparazzi handlers capture one ordered frame of schema v1 JSON in a compressed
+UTF-8 `iTXt` chunk named `paparazzi.accessibility`. The limit is 1 MiB before compression.
+Object key order and whitespace are ignored during verification. Array order and duplicate
+elements are significant. The collector requires Compose UI on the test runtime classpath,
+including for Views. Animations, custom handlers, direct SDK snapshots, and tests using
+`AccessibilityRenderExtension` keep their existing behavior.
+
+Keep the setting consistent across developers and CI. Recording without it or optimizing
+PNGs can strip the hierarchy. The data can include labels and actions invisible in the image.
+Use test data suitable for anyone who can read the PNG. A change to the embedded hierarchy
+alone will look identical in GitHub's image diff.
+
 Set Up
 -------
 
