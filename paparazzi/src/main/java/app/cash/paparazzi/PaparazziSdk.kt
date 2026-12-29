@@ -69,13 +69,13 @@ import com.android.layoutlib.bridge.Bridge
 import com.android.layoutlib.bridge.BridgeRenderSession
 import com.android.layoutlib.bridge.impl.RenderAction
 import com.android.layoutlib.bridge.impl.RenderSessionImpl
-import com.android.resources.ScreenOrientation
 import com.android.resources.ScreenRound
 import com.android.tools.idea.validator.LayoutValidator
 import com.android.tools.idea.validator.ValidatorData.Level
 import com.android.tools.idea.validator.ValidatorData.Policy
 import com.android.tools.idea.validator.ValidatorData.Type
 import net.bytebuddy.agent.ByteBuddyAgent
+import java.awt.Dimension
 import java.awt.geom.Ellipse2D
 import java.awt.image.BufferedImage
 import java.util.EnumSet
@@ -171,7 +171,7 @@ public class PaparazziSdk @JvmOverloads constructor(
     sessionParamsBuilder = sessionParamsBuilder
       .copy(
         layoutPullParser = LayoutPullParser.createFromString(contentRoot(renderingMode)),
-        deviceConfig = deviceConfig.updateIfAccessibilityTest(),
+        deviceConfig = deviceConfig,
         renderingMode = renderingMode,
         supportsRtl = supportsRtl,
         decor = showSystemUi,
@@ -253,7 +253,7 @@ public class PaparazziSdk @JvmOverloads constructor(
 
     if (deviceConfig != null) {
       sessionParamsBuilder = sessionParamsBuilder.copy(
-        deviceConfig = deviceConfig.updateIfAccessibilityTest()
+        deviceConfig = deviceConfig
       )
     }
 
@@ -464,6 +464,10 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   private fun createRenderSession(sessionParams: SessionParams): RenderSessionImpl {
+    if (renderExtensions.any { it is AccessibilityRenderExtension }) {
+      // Reserve space for the legend in the output image without changing the simulated display.
+      sessionParams.setSizeProvider { width, height -> Dimension(width * 2, height) }
+    }
     val renderSession = RenderSessionImpl(sessionParams)
     renderSession.setElapsedFrameTimeNanos(0L)
     return renderSession
@@ -650,19 +654,6 @@ public class PaparazziSdk @JvmOverloads constructor(
   // This is necessary, because SystemClock_Delegate#uptimeNanos() is package-private.
   // https://android.googlesource.com/platform/frameworks/layoutlib/+/refs/tags/studio-2023.2.1-rc1/bridge/src/android/os/SystemClock_Delegate.java#56
   private fun uptimeNanos() = System_Delegate.nanoTime() - System_Delegate.bootTime()
-
-  private fun DeviceConfig.updateIfAccessibilityTest(): DeviceConfig =
-    if (renderExtensions.any { it is AccessibilityRenderExtension }) {
-      val newWidth = screenWidth * 2
-      val newOrientation = if (newWidth > screenHeight) ScreenOrientation.LANDSCAPE else ScreenOrientation.PORTRAIT
-      copy(
-        screenWidth = screenWidth * 2,
-        softButtons = false,
-        orientation = newOrientation
-      )
-    } else {
-      this
-    }
 
   /**
    * layoutlib drains a single type-blind Choreographer queue twice per `doFrame`
