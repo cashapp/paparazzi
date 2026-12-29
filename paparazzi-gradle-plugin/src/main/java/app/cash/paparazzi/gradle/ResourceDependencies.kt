@@ -26,11 +26,15 @@ internal class ResourceDependencies(
   private val classpath: Configuration,
   private val includes: (ComponentIdentifier) -> Boolean
 ) {
-  fun modules(artifactType: String): FileCollection =
-    files(artifactType) { it is ProjectComponentIdentifier && includes(it) }
+  fun modules(artifactType: String): FileCollection {
+    val includes = includes
+    return files(artifactType) { it is ProjectComponentIdentifier && includes(it) }
+  }
 
-  fun libraries(artifactType: String): FileCollection =
-    files(artifactType) { it !is ProjectComponentIdentifier && includes(it) }
+  fun libraries(artifactType: String): FileCollection {
+    val includes = includes
+    return files(artifactType) { it !is ProjectComponentIdentifier && includes(it) }
+  }
 
   fun all(artifactType: String): FileCollection = files(artifactType, includes)
 
