@@ -67,6 +67,44 @@ class AccessibilityElementCollectorSnapshotTest {
   }
 
   @Test
+  fun `collect skips descendants of gone and invisible view groups`() {
+    val view = LinearLayout(paparazzi.context).apply {
+      orientation = LinearLayout.VERTICAL
+
+      addView(
+        FrameLayout(context).apply {
+          importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+          addView(
+            TextView(context).apply {
+              text = "Visible child"
+            }
+          )
+        }
+      )
+
+      for ((visibility, label) in listOf(View.GONE to "Gone child", View.INVISIBLE to "Invisible child")) {
+        addView(
+          FrameLayout(context).apply {
+            this.visibility = visibility
+            addView(
+              TextView(context).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                text = label
+              }
+            )
+          }
+        )
+      }
+    }
+
+    paparazzi.snapshot(view)
+
+    val labels = collectedElements.map { it.mainAccessibilityText }
+    assertThat(labels).contains("Visible child")
+    assertThat(labels).containsNoneOf("Gone child", "Invisible child")
+  }
+
+  @Test
   fun `list membership is read from the parent without making a view its own child`() {
     val view = LinearLayout(paparazzi.context).apply {
       orientation = LinearLayout.VERTICAL

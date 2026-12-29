@@ -39,7 +39,7 @@ internal class AccessibilityElementCollector {
    * Collects accessibility elements from the provided render roots.
    *
    * [windowManagerRootView] is optional and is used for UI that renders in separate windows
-   * (dialogs, popups, etc.). [rootView] is always traversed.
+   * (dialogs, popups, etc.). [rootView] is the primary render root.
    */
   fun collect(rootView: View, windowManagerRootView: View?): Set<AccessibilityElement> =
     buildSet {
@@ -48,18 +48,18 @@ internal class AccessibilityElementCollector {
     }
 
   private fun View.processAccessibleChildren(processElement: (AccessibilityElement) -> Unit) {
-    if (importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) return
+    if (!isVisible || importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) return
 
     val bounds = Rect().also(::getBoundsOnScreen)
 
-    if (isImportantForAccessibility && isVisible) {
+    if (isImportantForAccessibility) {
       AccessibilityElement.fromView(this, bounds)?.let(processElement)
     }
 
     val composeViewRoot = (this as? AbstractComposeView)?.getChildAt(0) as? ViewRootForTest
     // Another window can trigger collection before this Compose root is attached. Its merged
     // semantics root is not ready yet; leave it for a subsequent collection after attachment.
-    if (composeViewRoot != null && isVisible && composeViewRoot.view.isAttachedToWindow) {
+    if (composeViewRoot != null && composeViewRoot.view.isAttachedToWindow) {
       // ComposeView creates a child view `AndroidComposeView` for view root for test.
       val viewRoot = composeViewRoot
       val unmergedNodes = viewRoot.semanticsOwner.getAllSemanticsNodes(false)
