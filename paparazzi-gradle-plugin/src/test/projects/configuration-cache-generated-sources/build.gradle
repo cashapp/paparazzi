@@ -27,6 +27,11 @@ androidComponents {
       assetGen,
       { task -> task.outputDirectory }
     )
+    def testSourceGen = project.tasks.register("do${variant.name.capitalize()}TestSourceGen", SourceGenTask)
+    variant.hostTests.get("UnitTest")?.sources?.kotlin?.addGeneratedSourceDirectory(
+      testSourceGen,
+      { task -> task.outputDirectory }
+    )
   }
 }
 
