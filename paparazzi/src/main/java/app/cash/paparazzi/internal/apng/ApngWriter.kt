@@ -65,7 +65,8 @@ internal class ApngWriter(
   private var sequenceNumber = 1
   internal var frameCount = 0
 
-  private var hierarchy: String? = null
+  var hierarchy: String? = null
+    private set
 
   fun writeImage(image: BufferedImage, hierarchy: String? = null) {
     require(hierarchy == null || (fps == -1 && frameCount == 0))

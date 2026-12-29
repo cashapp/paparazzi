@@ -25,24 +25,30 @@ import app.cash.paparazzi.internal.apng.PngConstants.Header.IEND
 import app.cash.paparazzi.internal.apng.PngConstants.Header.IHDR
 import app.cash.paparazzi.internal.apng.PngConstants.PNG_COLOR_TYPE_RGB
 import app.cash.paparazzi.internal.apng.PngConstants.PNG_COLOR_TYPE_RGBA
+import app.cash.paparazzi.internal.apng.PngConstants.PNG_SIG
 import okio.Buffer
 import okio.BufferedSource
 import okio.FileHandle
+import okio.buffer
 import java.awt.image.BufferedImage
 import java.awt.image.ColorModel
 import java.awt.image.DataBufferInt
 import java.awt.image.Raster
 import java.io.Closeable
 import java.io.IOException
+import java.util.zip.CRC32
 import java.util.zip.Inflater
 
 /**
  * Provides a simple sub-spec implementation for reading APNG files. Only handles
  * chunks which are implemented by the writer.
  */
-internal class ApngReader(fileHandle: FileHandle) : Closeable {
-  private val chunks = PngChunkReader(fileHandle)
+internal class ApngReader(
+  private val fileHandle: FileHandle
+) : Closeable {
+  private val crcEngine = CRC32()
   private val inflateBuffer = ByteArray(8192)
+  private val source = fileHandle.source().buffer()
 
   private lateinit var scratchSpace: IntArray
 
@@ -57,10 +63,10 @@ internal class ApngReader(fileHandle: FileHandle) : Closeable {
 
   init {
     try {
-      chunks.readSignature()
+      source.readPngSignature()
       processMetadata()
     } catch (failure: Throwable) {
-      chunks.close()
+      close()
       throw failure
     }
   }
@@ -86,29 +92,31 @@ internal class ApngReader(fileHandle: FileHandle) : Closeable {
     sequenceNumber = -1
     frameInfo = null
 
-    chunks.reset()
+    fileHandle.reposition(source, PNG_SIG.size.toLong())
     processMetadata()
   }
 
   private fun processMetadata() {
     processTo(IHDR)
 
-    if (chunks.nextIs(ACTL)) {
+    if (source.peekNextChunkId().contentEquals(ACTL.bytes)) {
       processTo(ACTL)
     }
   }
 
-  fun isFinished() = chunks.nextIs(IEND)
+  fun isFinished() = source.peekNextChunkId().contentEquals(IEND.bytes)
 
-  override fun close() = chunks.close()
+  override fun close() {
+    fileHandle.close()
+    source.close()
+  }
 
   private fun processTo(header: Header) {
     do {
-      val currentHeader = chunks.nextHeader() ?: throw IOException("Unsupported PNG chunk")
-      val data = Buffer().write(chunks.readData())
+      val (currentHeader, data) = source.readChunk()
       when (currentHeader) {
         IHDR -> data.readIHDR()
-        Header.ITXT -> Unit // PngHierarchy reads the text separately during still verification.
+        Header.ITXT -> Unit // Still verification reads the hierarchy separately.
         ACTL -> data.readACTL()
         FCTL -> data.readFCTL()
         IDAT -> data.readIDAT()
@@ -213,6 +221,21 @@ internal class ApngReader(fileHandle: FileHandle) : Closeable {
     frameNumber++
   }
 
+  private fun BufferedSource.readChunk(): Pair<Header, BufferedSource> {
+    val dataLength = readInt()
+    val chunkId = readByteArray(4L)
+    val data = readChunkData(chunkId, dataLength, crcEngine)
+    val header =
+      Header.entries.firstOrNull { it.bytes.contentEquals(chunkId) } ?: throw IOException("Unsupported PNG chunk")
+    return header to data
+  }
+
+  private fun BufferedSource.peekNextChunkId() =
+    peek().run {
+      skip(4L) // Ignored Data Length
+      readByteArray(4L)
+    }
+
   private fun getFrame(): BufferedImage {
     val buffer = DataBufferInt(scratchSpace, scratchSpace.size)
     val bandMasks = intArrayOf(0xFF0000, 0xFF00, 0xFF, -0x1000000)
@@ -230,4 +253,23 @@ internal class ApngReader(fileHandle: FileHandle) : Closeable {
     val delayNumerator: Short,
     val delayDenominator: Short
   )
+}
+
+internal fun BufferedSource.readPngSignature() {
+  val signature = readByteString(PNG_SIG.size.toLong())
+  if (signature != PNG_SIG) {
+    throw IOException("Missing valid PNG header expected: [${PNG_SIG.hex()}] actual: [${signature.hex()}]")
+  }
+}
+
+internal fun BufferedSource.readChunkData(type: ByteArray, length: Int, crc: CRC32 = CRC32()): Buffer {
+  if (length < 0) throw IOException("Invalid PNG chunk length")
+  val data = readByteArray(length.toLong())
+  crc.reset()
+  crc.update(type)
+  crc.update(data)
+  if (readInt() != crc.value.toInt()) {
+    throw IOException("CRC Mismatch decoding ${type.decodeToString()}, invalid data")
+  }
+  return Buffer().write(data)
 }

@@ -132,6 +132,8 @@ public class PaparazziSdk @JvmOverloads constructor(
     this.validateAccessibility = validateAccessibility
   }
 
+  internal var currentHierarchyHandler: () -> HierarchyFrameHandler? = { null }
+
   private val logger = PaparazziLogger()
   private lateinit var sessionParams: SessionParams
   private lateinit var renderSession: RenderSessionImpl
@@ -211,26 +213,17 @@ public class PaparazziSdk @JvmOverloads constructor(
   public fun <V : View> inflate(@LayoutRes layoutId: Int): V = layoutInflater.inflate(layoutId, null) as V
 
   public fun snapshot(composable: @Composable () -> Unit) {
-    snapshot(createComposeView(composable))
-  }
-
-  internal fun createComposeView(composable: @Composable () -> Unit): View =
-    ComposeView(context).apply {
+    val hostView = ComposeView(context).apply {
       layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-      setContent(composable)
     }
+    hostView.setContent(composable)
+
+    snapshot(hostView)
+  }
 
   @JvmOverloads
   public fun snapshot(view: View, offsetMillis: Long = 0L) {
-    snapshot(view, offsetMillis, null)
-  }
-
-  internal fun snapshot(view: View, offsetMillis: Long, handler: HierarchyFrameHandler?) {
-    val accessibilityHandler = handler?.takeIf {
-      System.getProperty(Flags.EMBED_ACCESSIBILITY).toBoolean() &&
-        renderExtensions.none { it is AccessibilityRenderExtension }
-    }
-    takeSnapshots(view, TimeUnit.MILLISECONDS.toNanos(offsetMillis), -1, 1, accessibilityHandler)
+    takeSnapshots(view, TimeUnit.MILLISECONDS.toNanos(offsetMillis), -1, 1)
   }
 
   @JvmOverloads
@@ -288,13 +281,11 @@ public class PaparazziSdk @JvmOverloads constructor(
     AnimationHandler.sAnimatorHandler.set(null)
   }
 
-  private fun takeSnapshots(
-    view: View,
-    startNanos: Long,
-    fps: Int,
-    frameCount: Int,
-    accessibilityHandler: HierarchyFrameHandler? = null
-  ) {
+  private fun takeSnapshots(view: View, startNanos: Long, fps: Int, frameCount: Int) {
+    val accessibilityHandler = currentHierarchyHandler()?.takeIf {
+      fps == -1 && System.getProperty(Flags.EMBED_ACCESSIBILITY).toBoolean() &&
+        renderExtensions.none { it is AccessibilityRenderExtension }
+    }
     val viewGroup = bridgeRenderSession.rootViews[0].viewObject as ViewGroup
     val modifiedView = renderExtensions.fold(view) { currentView, renderExtension ->
       val currentSessionRenderingMode = sessionParams.renderingMode
@@ -447,10 +438,8 @@ public class PaparazziSdk @JvmOverloads constructor(
     return AccessibilityHierarchyJsonSerializer().toJson(
       AccessibilityFrame(
         elements = AccessibilityElementCollector().collect(roots),
-        width = render.width,
-        height = render.height,
-        imageWidth = snapshot.width,
-        imageHeight = snapshot.height
+        width = render.width, height = render.height,
+        imageWidth = snapshot.width, imageHeight = snapshot.height
       )
     )
   }

@@ -1,6 +1,7 @@
 package app.cash.paparazzi.internal.apng
 
 import app.cash.paparazzi.internal.PaparazziJson
+import app.cash.paparazzi.internal.apng.PngConstants.Header
 import okio.Buffer
 import okio.ByteString.Companion.encodeUtf8
 import okio.FileSystem
@@ -26,30 +27,40 @@ internal object PngHierarchy {
     buffer.deflate(Deflater(Deflater.BEST_SPEED)).use { it.write(text, text.size) }
   }
 
-  // Skip the pixel data and keep scanning through IEND to detect duplicates after IDAT.
   fun read(file: File): String? = readText(file)?.decodeToString(throwOnInvalidSequence = true)
 
-  private fun readText(file: File): ByteArray? =
-    PngChunkReader(FileSystem.SYSTEM.openReadOnly(file.toOkioPath())).use { chunks ->
-      chunks.readSignature()
-      var result: ByteArray? = null
-      while (true) {
-        val header = chunks.nextHeader()
-        if (header == PngConstants.Header.IEND) break
-        if (header == PngConstants.Header.ITXT && chunks.startsWith(keyword)) {
-          require(result == null) { "Duplicate accessibility hierarchy" }
-          result = decode(chunks)
-        } else {
-          chunks.skipData()
+  // Seek past pixel data, but keep scanning through IEND for duplicates after IDAT.
+  private fun readText(file: File): ByteArray? {
+    var result: ByteArray? = null
+    FileSystem.SYSTEM.openReadOnly(file.toOkioPath()).use { handle ->
+      handle.source().buffer().use { source ->
+        source.readPngSignature()
+        val type = ByteArray(4)
+        while (true) {
+          val length = source.readInt()
+          require(length >= 0) { "Invalid PNG chunk length" }
+          source.readFully(type)
+          if (type.contentEquals(Header.IEND.bytes)) break
+          if (type.contentEquals(Header.ITXT.bytes) && length >= keyword.size && source.rangeEquals(0, keyword)) {
+            require(result == null) { "Duplicate accessibility hierarchy" }
+            require(length <= MAX_TEXT_BYTES + 1024) { "Oversized accessibility chunk" }
+            result = decode(source.readChunkData(type, length))
+          } else {
+            val size = length + 4L // Include CRC.
+            if (size <= source.buffer.size) {
+              source.skip(size)
+            } else {
+              handle.reposition(source, handle.position(source) + size)
+            }
+          }
         }
       }
-      result
     }
+    return result
+  }
 
-  private fun decode(chunks: PngChunkReader): ByteArray {
-    require(chunks.length <= MAX_TEXT_BYTES + 1024) { "Oversized accessibility chunk" }
-    val data = chunks.readData()
-    val payload = Buffer().write(data, keyword.size, data.size - keyword.size)
+  private fun decode(payload: Buffer): ByteArray {
+    payload.skip(keyword.size.toLong())
     require(payload.readByteArray(fields.size.toLong()).contentEquals(fields)) { "Invalid accessibility iTXt fields" }
     return InflaterSource(payload, Inflater()).buffer().use { text ->
       require(!text.request(MAX_TEXT_BYTES + 1L)) { "Accessibility hierarchy exceeds 1 MiB" }
@@ -57,7 +68,9 @@ internal object PngHierarchy {
     }
   }
 
-  fun mismatch(file: File, actual: String): AssertionError? {
+  fun mismatch(file: File, actual: String?): AssertionError? {
+    if (actual == null) return null
+    if (!file.exists()) return AssertionError("Missing snapshot with embedded accessibility hierarchy: $file")
     val message = try {
       val bytes = readText(file)
       if (bytes != null && bytes.contentEquals(actual.encodeToByteArray())) return null

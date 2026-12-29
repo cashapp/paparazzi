@@ -2,178 +2,152 @@ package app.cash.paparazzi
 
 import android.view.View
 import app.cash.paparazzi.internal.apng.ApngReader
-import app.cash.paparazzi.internal.apng.ApngWriter
 import app.cash.paparazzi.internal.apng.PngHierarchy
 import com.google.common.truth.Truth.assertThat
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
+import org.junit.After
 import org.junit.Assert.assertThrows
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.awt.image.BufferedImage
 import java.io.File
-import java.io.IOException
-import java.nio.ByteBuffer
 import java.util.Date
 
 class EmbeddedHierarchyTest {
   @get:Rule val temp = TemporaryFolder()
 
-  private val testName = TestName("example", "Checkout", "pay")
-  private val snapshot = Snapshot(null, testName, Date())
+  private val snapshot = Snapshot(null, TestName("example", "Checkout", "pay"), Date())
   private val image = BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB)
   private val golden get() = File(temp.root, "images/${snapshot.toFileName(extension = "png")}")
   private val actual get() = File(temp.root, "failures/${golden.name}")
+  private val delta get() = File(actual.parent, "delta-${actual.name}")
+  private val report get() = File(temp.root, "report")
+  private val previous = mutableMapOf<String, String?>()
+
+  @Before
+  fun setUp() {
+    fun set(key: String, value: String) {
+      previous[key] = System.setProperty(key, value)
+    }
+    set("paparazzi.test.record", "true")
+    set("paparazzi.test.record.overwriteOnMaxPercentDifference", "true")
+    set("paparazzi.failures.dir", temp.newFolder("failures").path)
+    set(Flags.EMBED_ACCESSIBILITY, "true")
+  }
+
+  @After
+  fun restoreProperties() {
+    previous.forEach { (key, value) ->
+      if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+    }
+  }
 
   @Test
-  fun labelOnlyChangeRecordsAndVerifiesWithoutSidecars() =
-    withProperties {
-      val report = temp.newFolder("report")
-      val writer = HtmlReportWriter(
-        rootDirectory = report, snapshotRootDirectory = temp.root, maxPercentDifference = 0.0
-      )
-      val paparazzi = Paparazzi(snapshotHandler = writer)
-      paparazzi.setup(testName)
-      try {
-        val view = View(paparazzi.context).apply {
-          setBackgroundColor(0xff00aa44.toInt())
-          contentDescription = "Payer 👋"
-        }
-        paparazzi.snapshot(view)
-        val original = golden.readBytes()
-        val json = PngHierarchy.read(golden)!!
-        assertThat(json).contains("Payer 👋")
-        val pixels = ApngReader(FileSystem.SYSTEM.openReadOnly(golden.toOkioPath())).use { it.readNextFrame()!! }
-        verify(pixels, json)
-        view.contentDescription = "Confirm"
-        paparazzi.snapshot(view)
-        val updated = PngHierarchy.read(golden)!!
-        assertThat(updated).contains("Confirm")
-        assertThat(golden.readBytes()).isNotEqualTo(original)
-        assertThat(File(report, "images").listFiles()!!).hasLength(2)
-        assertThat(temp.root.walk().any { it.extension == "json" }).isFalse()
-        val failure = assertThrows(AssertionError::class.java) { verify(pixels, json) }
-        assertThat(failure).hasMessageThat().contains("Accessibility hierarchy differs")
-        assertThat(PngHierarchy.read(actual)).isEqualTo(json)
-        assertThat(File(actual.parent, "delta-${actual.name}").exists()).isFalse()
-      } finally {
-        paparazzi.teardown()
-      }
+  fun labelOnlyChangeRecordsAndVerifiesWithoutSidecars() {
+    val paparazzi = Paparazzi(snapshotHandler = writer())
+    paparazzi.setup(snapshot.testName)
+    try {
+      val view = View(paparazzi.context).apply { contentDescription = "Payer 👋" }
+      paparazzi.snapshot(view)
+      val json = PngHierarchy.read(golden)!!
+      assertThat(json).contains("Payer 👋")
+      val pixels = ApngReader(FileSystem.SYSTEM.openReadOnly(golden.toOkioPath())).use { it.readNextFrame()!! }
+      verify(json, pixels)
+
+      view.contentDescription = "Confirm"
+      paparazzi.snapshot(view)
+      assertThat(PngHierarchy.read(golden)).contains("Confirm")
+      assertThat(File(report, "images").listFiles()!!).hasLength(2)
+      assertThat(temp.root.walk().any { it.extension == "json" }).isFalse()
+
+      assertThat(verifyFails(json, pixels)).hasMessageThat().contains("Accessibility hierarchy differs")
+      assertThat(PngHierarchy.read(actual)).isEqualTo(json)
+      assertThat(delta.exists()).isFalse()
+    } finally {
+      paparazzi.teardown()
     }
+  }
 
   @Test
-  fun oldGoldenNeedsRecordingOnlyWhenEnabled() =
-    withProperties {
-      record(null)
-      val original = golden.readBytes()
-      assertThat(PngHierarchy.read(golden)).isNull()
-      verify(image, null)
-      val failure = assertThrows(AssertionError::class.java) { verify(image, "{}") }
-      assertThat(failure).hasMessageThat().contains("Missing embedded")
-      record("{}")
-      verify(image, "{ }")
-      val embedded = golden.readBytes()
-      val chunkSize = embedded.size - original.size
-      assertThat(embedded.copyOfRange(33 + chunkSize, embedded.size)).isEqualTo(original.copyOfRange(33, original.size))
-      ApngReader(FileSystem.SYSTEM.openReadOnly(golden.toOkioPath())).use {
-        assertThat(it.readNextFrame()!!.width).isEqualTo(image.width)
-      }
-      embedded[33 + chunkSize - 1]++
-      golden.writeBytes(embedded)
-      assertThrows(IOException::class.java) { PngHierarchy.read(golden) }
-      val corrupt = assertThrows(AssertionError::class.java) { verify(image, "{}") }
-      assertThat(corrupt).hasMessageThat().contains("Invalid embedded accessibility hierarchy")
-    }
+  fun embeddedVerificationRequiresBothTheGoldenAndItsHierarchy() {
+    // The transparent image matches the verifier's placeholder for a missing golden.
+    assertThat(verifyFails("{}")).hasMessageThat().contains("Missing snapshot")
+    assertThat(PngHierarchy.read(actual)).isEqualTo("{}")
+
+    record(null)
+    verify(null)
+    assertThat(verifyFails("{}")).hasMessageThat().contains("Missing embedded")
+    record("{}")
+    verify("{}")
+  }
 
   @Test
-  fun verificationIgnoresObjectKeyOrderButPreservesTraversalAndDuplicates() =
-    withProperties {
-      val goldenJson = """{"schemaVersion":1,"labels":["Pay","Pay","Cancel"]}"""
-      record(goldenJson)
-      verify(image, goldenJson)
-      verify(image, """{"labels":["Pay","Pay","Cancel"],"schemaVersion":1}""")
-      assertThrows(AssertionError::class.java) {
-        verify(image, """{"schemaVersion":1,"labels":["Cancel","Pay","Pay"]}""")
-      }
-      assertThrows(AssertionError::class.java) {
-        verify(image, """{"schemaVersion":1,"labels":["Pay","Cancel"]}""")
-      }
-    }
+  fun verificationIgnoresFormattingButPreservesTraversalAndDuplicates() {
+    record("""{"labels":["Pay","Pay","Cancel"],"role":"button"}""")
+    verify("""{"role": "button", "labels": ["Pay","Pay","Cancel"]}""")
+    verifyFails("""{"labels":["Cancel","Pay","Pay"],"role":"button"}""")
+    verifyFails("""{"labels":["Pay","Cancel"],"role":"button"}""")
+  }
 
   @Test
-  fun lateAndDuplicateTextChunksUseTheFullMetadataScan() =
-    withProperties {
-      record("{}")
-      val bytes = golden.readBytes()
-      val textStart = 33 // Signature and IHDR.
-      val dataStart = textStart + ByteBuffer.wrap(bytes).getInt(textStart) + 12
-      val end = bytes.size - 12 // IEND.
-      val text = bytes.copyOfRange(textStart, dataStart)
-      val tail = text + bytes.copyOfRange(end, bytes.size)
-      golden.writeBytes(bytes.copyOf(textStart) + bytes.copyOfRange(dataStart, end) + tail)
-      verify(image, "{}")
+  fun readsAndValidatesHierarchyBeforeOrAfterPixels() {
+    record(null)
+    val plain = golden.readBytes()
+    record("{}")
+    val embedded = golden.readBytes()
+    val start = 33 // Signature and IHDR.
+    val end = start + embedded.size - plain.size
+    val chunk = embedded.copyOfRange(start, end)
+    assertThat(embedded.copyOf(start) + embedded.copyOfRange(end, embedded.size)).isEqualTo(plain)
 
-      golden.writeBytes(bytes.copyOf(end) + tail)
-      val duplicate = assertThrows(AssertionError::class.java) { verify(image, "{}") }
-      assertThat(duplicate).hasCauseThat().hasMessageThat().contains("Duplicate accessibility hierarchy")
+    fun appendBeforeIend(png: ByteArray) {
+      val iend = png.size - 12
+      golden.writeBytes(png.copyOf(iend) + chunk + png.copyOfRange(iend, png.size))
     }
+    appendBeforeIend(plain)
+    verify("{}")
+    appendBeforeIend(embedded)
+    assertThat(verifyFails("{}")).hasCauseThat().hasMessageThat().contains("Duplicate accessibility hierarchy")
 
-  @Test
-  fun combinedFailureKeepsThePixelDeltaAndTheActualHierarchy() =
-    withProperties {
-      record("[1,2]")
-      image.setRGB(1, 1, -1)
-      val failure = assertThrows(AssertionError::class.java) { verify(image, "[2,1]") }
-      assertThat(failure).hasMessageThat().contains("Images differ")
-      assertThat(failure.suppressed.single()).hasMessageThat().contains("Accessibility hierarchy differs")
-      assertThat(PngHierarchy.read(actual)).isEqualTo("[2,1]")
-      assertThat(File(actual.parent, "delta-${actual.name}").exists()).isTrue()
-    }
+    embedded[end - 1]++ // Corrupt the iTXt CRC.
+    golden.writeBytes(embedded)
+    val failure = verifyFails("{}")
+    assertThat(failure).hasMessageThat().contains("Invalid embedded accessibility hierarchy")
+    assertThat(failure).hasCauseThat().hasMessageThat().contains("CRC Mismatch decoding iTXt")
+  }
 
   @Test
-  fun missingTransparentGoldenStillFails() =
-    withProperties {
-      val failure = assertThrows(AssertionError::class.java) { verify(image, "{}") }
-      assertThat(failure).hasMessageThat().contains("Missing snapshot")
-      assertThat(PngHierarchy.read(actual)).isEqualTo("{}")
-    }
+  fun combinedFailureKeepsThePixelDeltaAndTheActualHierarchy() {
+    record("[1,2]")
+    image.setRGB(1, 1, -1)
+    val failure = verifyFails("[2,1]")
+    assertThat(failure).hasMessageThat().contains("Images differ")
+    assertThat(failure.suppressed.single()).hasMessageThat().contains("Accessibility hierarchy differs")
+    assertThat(PngHierarchy.read(actual)).isEqualTo("[2,1]")
+    assertThat(delta.exists()).isTrue()
+  }
 
   @Test
   fun oversizedHierarchyIsRejected() {
-    assertThrows(IllegalArgumentException::class.java) {
-      ApngWriter(temp.newFile().toOkioPath(), -1).use { it.writeImage(image, "x".repeat(1024 * 1024 + 1)) }
-    }
+    assertThrows(IllegalArgumentException::class.java) { record("x".repeat(1024 * 1024 + 1)) }
   }
 
-  private fun record(json: String?) {
-    HtmlReportWriter(
-      rootDirectory = temp.newFolder(), snapshotRootDirectory = temp.root, maxPercentDifference = 0.0
-    ).use {
-      (it.newFrameHandler(snapshot, 1, -1) as HierarchyFrameHandler).use { frame -> frame.handle(image, json) }
-    }
-  }
+  private fun writer() =
+    HtmlReportWriter(rootDirectory = report, snapshotRootDirectory = temp.root, maxPercentDifference = 0.0)
 
-  private fun verify(pixels: BufferedImage, json: String?) {
-    SnapshotVerifier(0.0, temp.root).use {
-      (it.newFrameHandler(snapshot, 1, -1) as HierarchyFrameHandler).use { frame -> frame.handle(pixels, json) }
-    }
-  }
+  private fun record(json: String?) = writer().handle(image, json)
 
-  private fun withProperties(block: () -> Unit) {
-    val values = mapOf(
-      "paparazzi.test.record" to "true",
-      "paparazzi.test.record.overwriteOnMaxPercentDifference" to "true",
-      "paparazzi.failures.dir" to temp.newFolder("failures").absolutePath,
-      Flags.EMBED_ACCESSIBILITY to "true"
-    )
-    val previous = values.mapValues { (key, value) -> System.setProperty(key, value) }
-    try {
-      block()
-    } finally {
-      previous.forEach { (key, value) ->
-        if (value == null) System.clearProperty(key) else System.setProperty(key, value)
-      }
+  private fun verify(json: String?, pixels: BufferedImage = image) =
+    SnapshotVerifier(0.0, temp.root).handle(pixels, json)
+
+  private fun verifyFails(json: String, pixels: BufferedImage = image) =
+    assertThrows(AssertionError::class.java) { verify(json, pixels) }
+
+  private fun SnapshotHandler.handle(pixels: BufferedImage, json: String?) =
+    use {
+      (newFrameHandler(snapshot, 1, -1) as HierarchyFrameHandler).use { it.handle(pixels, json) }
     }
-  }
 }

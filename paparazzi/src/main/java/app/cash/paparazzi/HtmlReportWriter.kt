@@ -102,11 +102,8 @@ public class HtmlReportWriter @JvmOverloads constructor(
       val snapshotTmpFile = File(snapshotDir, snapshot.toFileName(extension = "temp.png"))
       val writer = ApngWriter(snapshotTmpFile.path.toPath(), fps)
 
-      private var hierarchy: String? = null
-
       override fun handle(image: BufferedImage, hierarchy: String?) {
         writer.writeImage(image, hierarchy)
-        this.hierarchy = hierarchy
         hashes += hash(image, hierarchy)
       }
 
@@ -123,7 +120,7 @@ public class HtmlReportWriter @JvmOverloads constructor(
           val goldenFile = File(goldenDir, snapshot.toFileName("_", "png"))
           // A semantic change records the whole frame even if the pixel delta is below threshold.
           if (!overwriteOnMaxPercentDifference || !goldenFile.exists() ||
-            (hierarchy?.let { PngHierarchy.mismatch(goldenFile, it) } != null)
+            PngHierarchy.mismatch(goldenFile, writer.hierarchy) != null
           ) {
             snapshotFile.copyTo(target = goldenFile, overwrite = true)
           } else if (fps != -1) {

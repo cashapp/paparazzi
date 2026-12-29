@@ -19,8 +19,6 @@ import app.cash.paparazzi.Differ
 import app.cash.paparazzi.SnapshotHandler.FrameHandler
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.apng.ApngVerifier
-import app.cash.paparazzi.internal.apng.ApngWriter
-import app.cash.paparazzi.internal.apng.PngHierarchy
 import app.cash.paparazzi.internal.differs.DeltaE2000
 import app.cash.paparazzi.internal.differs.Flip
 import app.cash.paparazzi.internal.differs.Mssim
@@ -63,8 +61,7 @@ public class SnapshotVerifier @JvmOverloads constructor(
           return
         }
 
-        val exists = expected.exists()
-        val goldenImage = if (!exists) {
+        val goldenImage = if (!expected.exists()) {
           // Stub image for comparison and to proceed with failure output
           BufferedImage(image.width, image.height, TYPE_INT_ARGB)
         } else {
@@ -79,30 +76,15 @@ public class SnapshotVerifier @JvmOverloads constructor(
 
           """.trimIndent()
         )
-        val mismatch = when {
-          hierarchy == null -> null
-          !exists -> AssertionError("Missing snapshot with embedded accessibility hierarchy: $expected")
-          else -> PngHierarchy.mismatch(expected, hierarchy)
-        }
-        try {
-          ImageUtils.assertImageSimilar(
-            relativePath = expected.path,
-            image = image,
-            goldenImage = goldenImage,
-            maxPercentDifferent = maxPercentDifference,
-            failureDir = failureDir,
-            differ = differ,
-            hierarchy = hierarchy
-          )
-        } catch (failure: AssertionError) {
-          if (mismatch != null) failure.addSuppressed(mismatch)
-          throw failure
-        }
-        if (mismatch != null) {
-          val actual = File(failureDir, expected.name)
-          ApngWriter(actual.toOkioPath(), fps = -1).use { it.writeImage(image, hierarchy) }
-          throw mismatch
-        }
+        ImageUtils.assertImageSimilar(
+          relativePath = expected.path,
+          image = image,
+          goldenImage = goldenImage,
+          maxPercentDifferent = maxPercentDifference,
+          failureDir = failureDir,
+          differ = differ,
+          hierarchy = hierarchy
+        )
       }
 
       override fun close() {
