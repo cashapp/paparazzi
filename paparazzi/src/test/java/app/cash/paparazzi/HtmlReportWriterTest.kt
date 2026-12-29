@@ -353,6 +353,56 @@ class HtmlReportWriterTest {
   }
 
   @Test
+  fun imagesOverwriteOnRecordWithFlagAndWidthDiff() {
+    assertThat(imageOverwritesOnRecord(opaqueImage(100, 100), opaqueImage(102, 100))).isTrue()
+  }
+
+  @Test
+  fun imagesOverwriteOnRecordWithFlagAndHeightDiff() {
+    assertThat(imageOverwritesOnRecord(opaqueImage(100, 100), opaqueImage(100, 98))).isTrue()
+  }
+
+  @Test
+  fun imagesDoesntOverwriteOnRecordWithFlagAndSizeDiffAllowedByVerify() {
+    assertThat(imageOverwritesOnRecord(opaqueImage(100, 100), opaqueImage(101, 99))).isFalse()
+  }
+
+  private fun opaqueImage(width: Int, height: Int) = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+
+  /** Records both images with a tolerance that their pixels don't exceed, so only their sizes can matter. */
+  private fun imageOverwritesOnRecord(first: BufferedImage, second: BufferedImage): Boolean {
+    try {
+      System.setProperty("paparazzi.test.record", "true")
+      System.setProperty("paparazzi.test.record.overwriteOnMaxPercentDifference", "true")
+
+      HtmlReportWriter(
+        runName = "record_run",
+        rootDirectory = reportRoot.root,
+        maxPercentDifference = 10.0,
+        differ = PixelPerfect,
+        snapshotRootDirectory = snapshotRoot.root
+      ).use { htmlReportWriter ->
+        val snapshot = Snapshot(
+          name = "test",
+          testName = TestName("app.cash.paparazzi", "HomeView", "testSettings"),
+          timestamp = Instant.parse("2021-02-23T10:27:43Z").toDate()
+        )
+        val golden =
+          File("${snapshotRoot.root}/images/app.cash.paparazzi_HomeView_testSettings_test.png")
+
+        htmlReportWriter.newFrameHandler(snapshot, frameCount = 1, fps = -1).use { it.handle(first) }
+        val firstRecording = golden.readBytes()
+
+        htmlReportWriter.newFrameHandler(snapshot, frameCount = 1, fps = -1).use { it.handle(second) }
+        return !golden.readBytes().contentEquals(firstRecording)
+      }
+    } finally {
+      System.clearProperty("paparazzi.test.record")
+      System.clearProperty("paparazzi.test.record.overwriteOnMaxPercentDifference")
+    }
+  }
+
+  @Test
   fun happyPathVideos() {
     val htmlReportWriter = HtmlReportWriter(
       runName = "run_one",
