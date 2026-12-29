@@ -25,7 +25,6 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ABOVE_SUB_PANEL
-import android.view.WindowManagerGlobal
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.compose.ui.platform.ViewRootForTest
@@ -33,7 +32,7 @@ import androidx.core.view.isVisible
 import app.cash.paparazzi.RenderExtension
 import app.cash.paparazzi.accessibility.RenderSettings.DEFAULT_DESCRIPTION_BACKGROUND_COLOR
 import app.cash.paparazzi.accessibility.RenderSettings.toColorInt
-import com.android.layoutlib.bridge.android.BridgeContext
+import app.cash.paparazzi.internal.layoutlib.getWindowViews
 
 /**
  * A [RenderExtension] that overlays accessibility property information on top of the rendered view.
@@ -203,16 +202,4 @@ public class AccessibilityRenderExtension : RenderExtension {
     val window: FrameLayout,
     val details: AccessibilityOverlayDetailsView
   )
-
-  /**
-   * The window root views belonging to this render session, sorted by window type, which is the
-   * order layoutlib composites them in.
-   */
-  private fun Context.getWindowViews(): List<View> {
-    val session = BridgeContext.getBaseContext(this)
-    return WindowManagerGlobal.getInstance()
-      .windowViews
-      .filter { BridgeContext.getBaseContext(it.context) == session }
-      .sortedBy { (it.layoutParams as? WindowManager.LayoutParams)?.type ?: Int.MIN_VALUE }
-  }
 }
