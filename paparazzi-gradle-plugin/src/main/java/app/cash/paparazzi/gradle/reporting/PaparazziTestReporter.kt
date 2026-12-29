@@ -22,7 +22,7 @@ import kotlin.time.measureTime
 internal class PaparazziTestReporter(
   private val buildOperationRunner: BuildOperationRunner,
   private val buildOperationExecutor: BuildOperationExecutor,
-  private val diffRegistryFactory: () -> Map<Pair<String, String>, DiffImage>
+  private val diffRegistryFactory: () -> Map<Pair<String, String>, List<DiffImage>>
 ) : TestReporter {
   init {
     // Rather than copy SimpleHtmlWriter, let's append our desired tags to the allowlist

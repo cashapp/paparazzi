@@ -25,6 +25,8 @@ import app.cash.paparazzi.internal.differs.Mssim
 import app.cash.paparazzi.internal.differs.OffByTwo
 import app.cash.paparazzi.internal.differs.PixelPerfect
 import app.cash.paparazzi.internal.differs.Sift
+import app.cash.paparazzi.internal.verification.VerificationFailureReason
+import app.cash.paparazzi.internal.verification.VerificationManifestIo
 import okio.Path.Companion.toOkioPath
 import java.awt.image.BufferedImage
 import java.awt.image.BufferedImage.TYPE_INT_ARGB
@@ -48,7 +50,8 @@ public class SnapshotVerifier @JvmOverloads constructor(
     return object : FrameHandler {
       val snapshotDir = if (fps == -1) imagesDirectory else videosDirectory
       val expected = File(snapshotDir, snapshot.toFileName(extension = "png"))
-      val failurePath = File(failureDir, "delta-${expected.name}").toOkioPath()
+      val snapshotFileName = expected.name
+      val failurePath = File(failureDir, "delta-$snapshotFileName").toOkioPath()
       val pngVerifier: ApngVerifier? = if (fps != -1) {
         ApngVerifier(expected.toOkioPath(), failurePath, fps, frameCount, maxPercentDifference, differ = differ)
       } else {
@@ -61,7 +64,8 @@ public class SnapshotVerifier @JvmOverloads constructor(
           return
         }
 
-        val goldenImage = if (!expected.exists()) {
+        val missingReference = !expected.exists()
+        val goldenImage = if (missingReference) {
           // Stub image for comparison and to proceed with failure output
           BufferedImage(image.width, image.height, TYPE_INT_ARGB)
         } else {
@@ -76,19 +80,56 @@ public class SnapshotVerifier @JvmOverloads constructor(
 
           """.trimIndent()
         )
-        ImageUtils.assertImageSimilar(
+        val failure = ImageUtils.verifyImageSimilar(
           relativePath = expected.path,
           image = image,
           goldenImage = goldenImage,
           maxPercentDifferent = maxPercentDifference,
           failureDir = failureDir,
-          differ = differ
+          differ = differ,
+          missingReference = missingReference
+        ) ?: return
+        VerificationManifestIo.writeFailure(
+          failureDir = failureDir,
+          snapshotFileName = snapshotFileName,
+          failure = VerificationManifestIo.failureFromSnapshot(
+            snapshot = snapshot,
+            failureReason = if (missingReference) {
+              VerificationFailureReason.MISSING_REFERENCE
+            } else {
+              failure.reason
+            },
+            message = failure.message,
+            expected = expected,
+            actual = failure.actualFile,
+            diff = failure.deltaFile
+          )
         )
+        throw AssertionError(failure.message)
       }
 
       override fun close() {
         try {
           pngVerifier?.assertFinished()
+        } catch (error: AssertionError) {
+          val deltaFile = File(failureDir, "delta-$snapshotFileName")
+          VerificationManifestIo.writeFailure(
+            failureDir = failureDir,
+            snapshotFileName = snapshotFileName,
+            failure = VerificationManifestIo.failureFromSnapshot(
+              snapshot = snapshot,
+              failureReason = if (!expected.exists()) {
+                VerificationFailureReason.MISSING_REFERENCE
+              } else {
+                VerificationFailureReason.VIDEO_DIFF
+              },
+              message = error.message ?: "Video verification failed",
+              expected = expected,
+              actual = File(failureDir, snapshotFileName),
+              diff = deltaFile
+            )
+          )
+          throw error
         } finally {
           pngVerifier?.close()
         }
