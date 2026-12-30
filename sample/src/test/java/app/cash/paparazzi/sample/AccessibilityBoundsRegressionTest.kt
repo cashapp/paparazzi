@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.SideEffect
@@ -20,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -62,6 +65,22 @@ class AccessibilityBoundsRegressionTest {
       Box(Modifier.size(480.dp, 600.dp).background(Color.LightGray).padding(16.dp)) {
         Text("Start", Modifier.align(Alignment.TopStart))
         Text("End", Modifier.align(Alignment.BottomEnd))
+      }
+    }
+  }
+
+  @Test
+  fun boundsFollowScroll() {
+    paparazzi.snapshot {
+      val state = rememberLazyListState()
+      LazyRow(
+        state = state,
+        modifier = Modifier.background(Color.White).onPlaced {
+          if (state.firstVisibleItemIndex == 0) state.requestScrollToItem(1)
+        }
+      ) {
+        item { Text("First") }
+        item { Text("Second", Modifier.fillParentMaxWidth()) }
       }
     }
   }

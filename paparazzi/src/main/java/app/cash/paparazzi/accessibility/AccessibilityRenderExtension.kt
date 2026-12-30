@@ -27,6 +27,7 @@ import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ABOVE_SUB_PANEL
 import android.view.WindowManagerGlobal
 import android.widget.FrameLayout
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -113,6 +114,9 @@ public class AccessibilityRenderExtension : RenderExtension {
   /** Runs the pending measure and layout of every attached Compose root in this hierarchy. */
   private fun View.measureAndLayoutCompose() {
     if (this is ViewRootForTest && isAttachedToWindow) {
+      // Since layoutlib split the callback queues (44036548d5), a state change during placement,
+      // such as a lazy list scroll, can still be waiting to notify Compose to remeasure at pre-draw.
+      Snapshot.sendApplyNotifications()
       measureAndLayoutForTest()
     }
     if (this is ViewGroup) {

@@ -29,6 +29,7 @@ import android.view.BridgeInflater
 import android.view.Choreographer_Delegate
 import android.view.LayoutInflater
 import android.view.View
+import android.view.View.MeasureSpec
 import android.view.View.NO_ID
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
@@ -345,8 +346,17 @@ public class PaparazziSdk @JvmOverloads constructor(
       // Only the non-NORMAL modes derive the canvas from the content, so only those can present a
       // stale canvas to a traversal. Suppressing in NORMAL would skip a measure pass that content
       // subcomposed during measure, such as a Dialog inside a Scaffold, depends on to exist at all.
-      RenderSizingState.canvasSizedForContent =
-        sessionParams.renderingMode == RenderingMode.NORMAL
+      val fixedSize = sessionParams.renderingMode == RenderingMode.NORMAL
+      RenderSizingState.canvasSizedForContent = fixedSize
+
+      // Let Compose observe onSizeChanged before the first frame of a static snapshot.
+      if (fixedSize && recomposer != null && fps == -1 && startNanos == 0L) {
+        viewGroup.measure(
+          MeasureSpec.makeMeasureSpec(viewGroup.width, MeasureSpec.EXACTLY),
+          MeasureSpec.makeMeasureSpec(viewGroup.height, MeasureSpec.EXACTLY)
+        )
+      }
+
       for (frame in 0 until frameCount) {
         val nowNanos = (startNanos + (frame * 1_000_000_000.0 / fps)).toLong()
 
@@ -651,8 +661,13 @@ public class PaparazziSdk @JvmOverloads constructor(
      * Process-wide because HWUI's render thread is: its TimeLord ignores any vsync that isn't later
      * than the last one it accepted, from any session, so a per-[PaparazziSdk] counter would freeze
      * render-thread animations after an earlier test advanced it.
+     *
+     * AndroidComposeView resets its window transform cache timestamp to zero during layout.
+     * At animation time zero it would reuse the initial Offset.Infinite for positionOnScreen().
+     * Layoutlib avoids this with a session offset (2cb8f1ab70). We reset that offset, so
+     * start vsync at the first nonzero millisecond without advancing simulated uptime.
      */
-    private var vsyncNanos = 0L
+    private var vsyncNanos = TimeUnit.MILLISECONDS.toNanos(1L)
 
     private var lastFrameTimeNanos = 0L
 
