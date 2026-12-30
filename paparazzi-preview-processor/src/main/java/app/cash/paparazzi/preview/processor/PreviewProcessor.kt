@@ -41,12 +41,28 @@ public class PreviewProcessor(
       .toList()
 
     logger.log("found ${functions.size} function(s)")
-    PaparazziPoet(logger, namespace).buildFiles(functions, isTestSourceSet).forEach { file ->
+    val generated = PaparazziPoet(logger, namespace).buildFiles(functions, isTestSourceSet)
+    generated.files.forEach { file ->
       logger.log("writing file: ${file.packageName}.${file.name}.kt")
       file.writeTo(environment.codeGenerator, dependencies)
     }
+    writeServiceRegistration(generated.providerClassNames, dependencies)
 
     return functions.filterNot { it.validate() }
+  }
+
+  /**
+   * Lists the generated providers in `META-INF/services` so `PaparazziPreviewLocator` can load
+   * them with [java.util.ServiceLoader] at test runtime.
+   */
+  private fun writeServiceRegistration(providerClassNames: List<String>, dependencies: Dependencies) {
+    if (providerClassNames.isEmpty()) return
+
+    // An empty extension writes to KSP's resource output with the exact path.
+    environment.codeGenerator
+      .createNewFile(dependencies, packageName = "", fileName = SERVICE_FILE_PATH, extensionName = "")
+      .bufferedWriter()
+      .use { writer -> providerClassNames.sorted().forEach { writer.appendLine(it) } }
   }
 
   private fun discoverVariant(namespace: String, dependencies: Dependencies): String {

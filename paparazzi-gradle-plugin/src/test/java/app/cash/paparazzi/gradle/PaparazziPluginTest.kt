@@ -1716,6 +1716,26 @@ class PaparazziPluginTest {
       "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.GeneratedPreviewsTest.xml"
     ).readText()
     assertThat(testResults).contains("tests=\"4\" skipped=\"0\" failures=\"0\" errors=\"0\"")
+    val locatorResults = File(
+      fixtureRoot,
+      "build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.PreviewLocatorTest.xml"
+    ).readText()
+    assertThat(locatorResults).contains("tests=\"2\" skipped=\"0\" failures=\"0\" errors=\"0\"")
+  }
+
+  @Test
+  fun previewProcessorScopesPreviewsToModule() {
+    val fixtureRoot = File("src/test/projects/preview-processor-multiple-modules")
+
+    gradleRunner
+      .withArguments(":consumer:testDebugUnitTest", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val testResults = File(
+      fixtureRoot,
+      "consumer/build/test-results/testDebugUnitTest/TEST-app.cash.paparazzi.plugin.test.consumer.PreviewLocatorTest.xml"
+    ).readText()
+    assertThat(testResults).contains("tests=\"2\" skipped=\"0\" failures=\"0\" errors=\"0\"")
   }
 
   @Test

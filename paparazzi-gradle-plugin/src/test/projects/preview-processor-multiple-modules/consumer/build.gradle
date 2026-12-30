@@ -1,0 +1,40 @@
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.plugin.compose'
+  id 'com.google.devtools.ksp'
+}
+
+// IDE sync includes this fixture in the root build, so use the local projects there.
+def paparazzi = { String name ->
+  findProject(":$name") ?: "app.cash.paparazzi:$name:${libs.versions.paparazzi.get()}"
+}
+
+android {
+  namespace = 'app.cash.paparazzi.plugin.test.consumer'
+  compileSdk = libs.versions.compileSdk.get() as int
+  defaultConfig {
+    minSdk = libs.versions.minSdk.get() as int
+  }
+  compileOptions {
+    sourceCompatibility = libs.versions.javaTarget.get()
+    targetCompatibility = libs.versions.javaTarget.get()
+  }
+  buildFeatures {
+    compose = true
+  }
+}
+
+ksp {
+  arg("app.cash.paparazzi.preview.namespace", android.namespace)
+}
+
+dependencies {
+  implementation paparazzi("paparazzi-annotations")
+  implementation paparazzi("paparazzi-preview-runtime")
+  ksp paparazzi("paparazzi-preview-processor")
+  implementation libs.composeUi.material
+  implementation "androidx.compose.ui:ui-tooling-preview:${libs.versions.compose.get()}"
+
+  implementation projects.library
+  testImplementation libs.junit
+}
