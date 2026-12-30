@@ -110,6 +110,8 @@ subprojects {
   spotless {
     kotlin {
       target("src/**/*.kt")
+      // Test projects that run KSP generate Kotlin sources into their build directories.
+      targetExclude("src/test/projects/**/build/**")
       ktlint(libs.ktlint.core.get().version)
         .setEditorConfigPath(rootProject.file(".editorconfig"))
     }

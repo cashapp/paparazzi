@@ -36,17 +36,17 @@ public class PreviewProcessor(
     val dependencies = Dependencies(true, *allFiles.toTypedArray())
     val isTestSourceSet = discoverVariant(namespace, dependencies).endsWith("UnitTest")
 
-    return resolver.getSymbolsWithAnnotation("app.cash.paparazzi.annotations.Paparazzi")
+    val functions = resolver.getSymbolsWithAnnotation("app.cash.paparazzi.annotations.Paparazzi")
       .filterIsInstance<KSFunctionDeclaration>()
-      .also { functions ->
-        logger.log("found ${functions.count()} function(s)")
-        PaparazziPoet(logger, namespace).buildFiles(functions, isTestSourceSet).forEach { file ->
-          logger.log("writing file: ${file.packageName}.${file.name}.kt")
-          file.writeTo(environment.codeGenerator, dependencies)
-        }
-      }
-      .filterNot { it.validate() }
       .toList()
+
+    logger.log("found ${functions.size} function(s)")
+    PaparazziPoet(logger, namespace).buildFiles(functions, isTestSourceSet).forEach { file ->
+      logger.log("writing file: ${file.packageName}.${file.name}.kt")
+      file.writeTo(environment.codeGenerator, dependencies)
+    }
+
+    return functions.filterNot { it.validate() }
   }
 
   private fun discoverVariant(namespace: String, dependencies: Dependencies): String {
