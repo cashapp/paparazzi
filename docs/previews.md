@@ -41,8 +41,8 @@ Each snapshot uses the preview's `device`, `widthDp`, `heightDp`, `fontScale`, `
 `locale`, and the `backgroundColor` when `showBackground` is set. Right-to-left locales render
 right-to-left.
 
-`@PreviewParameter` previews take one snapshot per value, and `@PreviewWrapper` wraps the
-snapshot the same way it wraps the preview in Android Studio.
+`@PreviewParameter` previews take one snapshot per value, up to the annotation's `limit`, and
+`@PreviewWrapper` wraps the snapshot the same way it wraps the preview in Android Studio.
 
 `@Paparazzi` also works on annotation classes, including ones from other modules:
 
