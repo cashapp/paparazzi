@@ -25,7 +25,9 @@ import android.os.Looper_Accessor
 import android.os.SystemClock_Delegate
 import android.util.AttributeSet
 import android.util.DisplayMetrics
+import android.util.SparseArray
 import android.view.BridgeInflater
+import android.view.Choreographer
 import android.view.Choreographer_Delegate
 import android.view.LayoutInflater
 import android.view.View
@@ -71,6 +73,7 @@ import com.android.layoutlib.bridge.BridgeRenderSession
 import com.android.layoutlib.bridge.SessionInteractiveData
 import com.android.layoutlib.bridge.impl.RenderAction
 import com.android.layoutlib.bridge.impl.RenderSessionImpl
+import com.android.layoutlib.bridge.util.ChoreographerCallbacks
 import com.android.resources.ScreenRound
 import com.android.tools.idea.validator.LayoutValidator
 import com.android.tools.idea.validator.ValidatorData.Level
@@ -198,6 +201,9 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   public fun teardown() {
+    // The next test gets a new render session, so a frame dispatch still queued in this one would
+    // never run.
+    runStaleComposeFrameDispatch()
     renderSession.release()
     bridgeRenderSession.dispose()
     Looper_Accessor.cleanupThread()
@@ -209,13 +215,22 @@ public class PaparazziSdk @JvmOverloads constructor(
   public fun <V : View> inflate(@LayoutRes layoutId: Int): V = layoutInflater.inflate(layoutId, null) as V
 
   public fun snapshot(composable: @Composable () -> Unit) {
-    val hostView = ComposeView(context).apply {
-      layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-    }
-    hostView.setContent(composable)
-
-    snapshot(hostView)
+    snapshot(composeHost(composable))
   }
+
+  /**
+   * Snapshots [composable] after its animations have run for [offsetMillis]. Every 60Hz frame up to
+   * the offset is rendered, so longer offsets take proportionally longer.
+   */
+  public fun snapshot(offsetMillis: Long, composable: @Composable () -> Unit) {
+    snapshot(composeHost(composable), offsetMillis)
+  }
+
+  private fun composeHost(composable: @Composable () -> Unit): View =
+    ComposeView(context).apply {
+      layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+      setContent(composable)
+    }
 
   @JvmOverloads
   public fun snapshot(view: View, offsetMillis: Long = 0L) {
@@ -304,6 +319,12 @@ public class PaparazziSdk @JvmOverloads constructor(
     lateinit var lifecycleOwner: PaparazziLifecycleOwner
 
     try {
+      // A frame request made after the previous snapshot is due at that snapshot's end time, which
+      // this snapshot's clock may never reach.
+      runStaleComposeFrameDispatch()
+      // Advance the vsync by this snapshot's own frame intervals, measured from its t=0, so it moves
+      // in step with the frame time Compose sees. The previous snapshot's end time is meaningless here.
+      lastFrameTimeNanos = 0L
       withTime(0L, tickVsync = false) {
         // Initialize the choreographer at time=0.
       }
@@ -372,38 +393,31 @@ public class PaparazziSdk @JvmOverloads constructor(
         RenderSizingState.canvasSizedForContent =
           sessionParams.renderingMode == RenderingMode.NORMAL
       }
+      if (recomposer != null && startNanos > 0L) {
+        settleAtTimeZero(recomposer)
+      }
+
       for (frame in 0 until frameCount) {
         val nowNanos = (startNanos + (frame * 1_000_000_000.0 / fps)).toLong()
+        if (recomposer != null) advanceFramesTo(nowNanos)
 
         // If we have pendingTasks run recomposer to ensure we get the correct frame.
         var hasPendingWork = false
         withTime(nowNanos) {
           resetExpandBaseline()
-          val result = renderSession.render(true)
-          if (result.status == ERROR_UNKNOWN) {
-            throw result.exception
-          }
-          if (hasComposeRuntime && recomposer != null) {
-            // If we have pending tasks, we need to trigger it within the context of the first frame.
-            if (frame == 0 && (recomposer as Recomposer).hasPendingWork) {
-              hasPendingWork = true
-            }
-          }
+          renderForResult()
+          hasPendingWork = frame == 0 && recomposer.hasPendingWork()
         }
 
         if (hasPendingWork) {
           withTime(nowNanos) {
             resetExpandBaseline()
-            val result = renderSession.render(true)
-            if (result.status == ERROR_UNKNOWN) {
-              throw result.exception
-            }
+            renderForResult()
           }
 
-          val recomposerInstance = recomposer as Recomposer
-          if (recomposerInstance.hasPendingWork) {
+          if (recomposer.hasPendingWork()) {
             logger.warning(
-              "Pending work detected. This may cause unexpected results in your generated snapshots. ${recomposerInstance.changeCount}"
+              "Pending work detected. This may cause unexpected results in your generated snapshots. ${(recomposer as Recomposer).changeCount}"
             )
           }
         }
@@ -443,6 +457,94 @@ public class PaparazziSdk @JvmOverloads constructor(
    */
   private fun RenderSession.readLogicalImage(): BufferedImage =
     checkNotNull(recyclableImage) { "Render session produced no image" }.use { it.copy }
+
+  /**
+   * Compose animations measure play time from the first frame they receive. Rendering at t=0 until
+   * the composition is idle lets effects launch and each animation receive its first frame at 0, so
+   * a later offset is measured from 0 rather than from whenever the first render happened. Two
+   * renders are always needed: one to compose and launch effects, one to deliver the first frame.
+   */
+  private fun settleAtTimeZero(recomposer: Any?) {
+    for (render in 0 until MAX_SETTLE_RENDERS) {
+      withTime(0L) {
+        resetExpandBaseline()
+        renderForResult()
+      }
+      if (render >= 1 && !recomposer.hasPendingWork()) return
+    }
+  }
+
+  /**
+   * Renders every 60Hz frame between the last frame and [targetNanos]. Handler messages (such as a
+   * coroutine `delay`) and the state changes they make then run in the frame they are due, so
+   * animations they start measure their play time from then rather than from [targetNanos].
+   * Render-thread animations, such as ripples, only start and advance in frames that are drawn.
+   *
+   * The frames sit on a grid anchored at t=0, so they coincide with gif frames at 20, 30 and 60fps
+   * and an offset snapshot matches the gif frame at the same time.
+   */
+  private fun advanceFramesTo(targetNanos: Long) {
+    var frame = lastFrameTimeNanos * STEP_FPS / NANOS_PER_SECOND + 1
+    var frameNanos = frame * NANOS_PER_SECOND / STEP_FPS
+    while (frameNanos < targetNanos) {
+      withTime(frameNanos) {
+        resetExpandBaseline()
+        renderForResult()
+      }
+      frame++
+      frameNanos = frame * NANOS_PER_SECOND / STEP_FPS
+    }
+  }
+
+  private fun Any?.hasPendingWork(): Boolean = hasComposeRuntime && this != null && (this as Recomposer).hasPendingWork
+
+  private fun renderForResult() {
+    val result = renderSession.render(true)
+    if (result.status == ERROR_UNKNOWN) {
+      throw result.exception
+    }
+  }
+
+  /**
+   * Runs Compose's queued frame dispatch now. AndroidUiDispatcher is process-wide and keeps a single
+   * frame callback queued, holding every later frame request behind it, so if that callback never
+   * runs Compose gets no more frames on this thread. Only Compose's callbacks are run: running a
+   * View animator's frame early would change what it draws.
+   */
+  private fun runStaleComposeFrameDispatch() {
+    if (!hasComposeRuntime) return
+    val callbacks = RenderAction.getCurrentContext()?.sessionInteractiveData?.choreographerCallbacks ?: return
+    repeat(MAX_FRAME_DISPATCH_PASSES) {
+      val stale = callbacks.pendingAnimationCallbacks()
+        .filter { it.action.javaClass.name.startsWith(ANDROID_UI_DISPATCHER) }
+      if (stale.isEmpty()) return
+      for (callback in stale) {
+        callbacks.remove(Choreographer.CALLBACK_ANIMATION, callback.action, callback.token)
+        (callback.action as Choreographer.FrameCallback).doFrame(TimeUnit.MILLISECONDS.toNanos(callback.dueMillis))
+      }
+      // Resumed frame awaiters continue through the main Handler, and may request another frame.
+      executeHandlerCallbacks()
+    }
+  }
+
+  private class PendingCallback(val action: Any, val token: Any?, val dueMillis: Long)
+
+  /** Layoutlib exposes no way to list its queued callbacks, so read them from its queue directly. */
+  private fun ChoreographerCallbacks.pendingAnimationCallbacks(): List<PendingCallback> {
+    val byType = ChoreographerCallbacks::class.java.getDeclaredField("mCallbacksByType")
+      .apply { isAccessible = true }
+      .get(this) as SparseArray<*>
+    val queue = byType.get(Choreographer.CALLBACK_ANIMATION) as List<*>? ?: return emptyList()
+    return queue.mapNotNull { record ->
+      val type = record!!.javaClass
+      val action = type.getDeclaredField("mAction").apply { isAccessible = true }.get(record) ?: return@mapNotNull null
+      PendingCallback(
+        action = action,
+        token = type.getDeclaredField("mToken").apply { isAccessible = true }.get(record),
+        dueMillis = type.getDeclaredField("mDueTime").apply { isAccessible = true }.getLong(record)
+      )
+    }
+  }
 
   private fun withTime(timeNanos: Long, tickVsync: Boolean = true, block: () -> Unit) {
     val frameNanos = timeNanos
@@ -685,6 +787,15 @@ public class PaparazziSdk @JvmOverloads constructor(
     private var vsyncNanos = TimeUnit.MILLISECONDS.toNanos(1L)
 
     private var lastFrameTimeNanos = 0L
+
+    private const val MAX_SETTLE_RENDERS = 5
+    private const val MAX_FRAME_DISPATCH_PASSES = 5
+
+    /** The rate frames are rendered at between the times a snapshot or gif captures. */
+    private const val STEP_FPS = 60L
+    private const val NANOS_PER_SECOND = 1_000_000_000L
+
+    private const val ANDROID_UI_DISPATCHER = "androidx.compose.ui.platform.AndroidUiDispatcher"
 
     internal lateinit var renderer: Renderer
     internal val isInitialized get() = ::renderer.isInitialized
