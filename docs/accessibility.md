@@ -14,7 +14,10 @@ app.cash.paparazzi.accessibility.embedded=true
 
 Run `./gradlew recordPaparazziDebug` once to populate existing goldens and commit the updated PNGs.
 Then run `./gradlew verifyPaparazziDebug`. A missing or changed hierarchy fails verification even
-when the pixels match. The failure directory contains the actual PNG with its hierarchy.
+when the pixels match. If only `schemaVersion` changes, verification still fails. Rerun
+`./gradlew recordPaparazziDebug` to update the affected goldens.
+
+The failure directory contains the actual PNG with its hierarchy.
 When the pixels also fail, the image assertion retains the hierarchy failure as a suppressed exception.
 Recording a hierarchy change updates the entire PNG even with `overwriteOnMaxPercentDifference` enabled.
 

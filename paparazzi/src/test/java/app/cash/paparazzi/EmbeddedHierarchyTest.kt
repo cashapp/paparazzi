@@ -85,6 +85,17 @@ class EmbeddedHierarchyTest {
   }
 
   @Test
+  fun schemaVersionChangeAloneRequiresRerecording() {
+    record("""{"schemaVersion":1,"frames":[]}""")
+    val updated = """{"schemaVersion":2,"frames":[]}"""
+
+    assertThat(verifyFails(updated)).hasMessageThat().contains("Accessibility hierarchy differs")
+
+    record(updated)
+    verify(updated)
+  }
+
+  @Test
   fun verificationIgnoresFormattingButPreservesTraversalAndDuplicates() {
     record("""{"labels":["Pay","Pay","Cancel"],"role":"button"}""")
     verify("""{"role": "button", "labels": ["Pay","Pay","Cancel"]}""")
