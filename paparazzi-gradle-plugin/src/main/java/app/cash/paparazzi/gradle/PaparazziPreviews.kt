@@ -6,16 +6,22 @@ import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.UnitTest
 import com.android.build.api.variant.Variant
 import org.gradle.api.Project
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 
 internal const val PREVIEW_ENABLED_PROPERTY = "app.cash.paparazzi.preview.enabled"
+private const val PREVIEW_ACCESSIBILITY_TESTS_PROPERTY = "app.cash.paparazzi.preview.accessibilityTests"
+private const val PREVIEW_ACCESSIBILITY_TESTS_INCLUDE_PREVIEW_PARAMETERS_PROPERTY =
+  "app.cash.paparazzi.preview.accessibilityTests.includePreviewParameters"
 
 private const val KSP_PLUGIN = "com.google.devtools.ksp"
 private const val PREVIEW_SERVICE_FILE =
   "META-INF/services/app.cash.paparazzi.preview.runtime.PaparazziPreviewProvider"
 
-internal fun Project.previewsEnabled(): Boolean =
-  providers.gradleProperty(PREVIEW_ENABLED_PROPERTY).orNull?.trim()?.toBoolean() == true
+internal fun Project.previewsEnabled(): Boolean = booleanProperty(PREVIEW_ENABLED_PROPERTY).get()
+
+private fun Project.booleanProperty(name: String): Provider<Boolean> =
+  providers.gradleProperty(name).map { it.trim().toBoolean() }.orElse(false)
 
 /**
  * Adds the `@Paparazzi` annotation, runtime, KSP processor and JUnit helpers, and passes the
@@ -59,6 +65,10 @@ internal fun Project.registerPreviewTests(variant: Variant, testVariant: UnitTes
     task.namespace.set(variant.namespace)
     task.previewServiceFiles.from(
       layout.buildDirectory.file("generated/ksp/${variant.name}/resources/$PREVIEW_SERVICE_FILE")
+    )
+    task.accessibilityTests.set(booleanProperty(PREVIEW_ACCESSIBILITY_TESTS_PROPERTY))
+    task.accessibilityTestsIncludePreviewParameters.set(
+      booleanProperty(PREVIEW_ACCESSIBILITY_TESTS_INCLUDE_PREVIEW_PARAMETERS_PROPERTY)
     )
     task.dependsOn("ksp${variantSlug}Kotlin")
   }

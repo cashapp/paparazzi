@@ -1,6 +1,8 @@
 public abstract class app/cash/paparazzi/gradle/GeneratePreviewTestsTask : org/gradle/api/DefaultTask {
 	public fun <init> ()V
 	public final fun generate ()V
+	public abstract fun getAccessibilityTests ()Lorg/gradle/api/provider/Property;
+	public abstract fun getAccessibilityTestsIncludePreviewParameters ()Lorg/gradle/api/provider/Property;
 	public abstract fun getNamespace ()Lorg/gradle/api/provider/Property;
 	public abstract fun getOutputDir ()Lorg/gradle/api/file/DirectoryProperty;
 	public abstract fun getPreviewServiceFiles ()Lorg/gradle/api/file/ConfigurableFileCollection;

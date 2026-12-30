@@ -67,6 +67,21 @@ The generated tests run with the usual tasks:
 A module only snapshots the previews it declares. Its dependencies' previews are snapshotted by
 their own tests.
 
+## Accessibility snapshots
+
+To also generate `PreviewAccessibilityTests`, which render each preview with
+[`AccessibilityRenderExtension`](accessibility.md):
+
+```properties
+app.cash.paparazzi.preview.accessibilityTests=true
+```
+
+These tests skip `@PreviewParameter` previews unless you also set:
+
+```properties
+app.cash.paparazzi.preview.accessibilityTests.includePreviewParameters=true
+```
+
 ## Custom tests
 
 To use your own `Paparazzi` configuration, load the previews with `PaparazziPreviewLocator` and
