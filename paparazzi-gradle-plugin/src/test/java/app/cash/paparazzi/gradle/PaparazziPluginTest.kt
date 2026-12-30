@@ -1681,6 +1681,18 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun configurationCacheWithTestClasspathResources() {
+    val fixtureRoot = File("src/test/projects/test-classpath-resources")
+    // TestKit can reuse a cached configuration even when the plugin classpath changes.
+    fixtureRoot.resolve(".gradle/configuration-cache").deleteRecursively()
+
+    // The resource dependencies' component filters must not capture their Configuration.
+    gradleRunner
+      .withArguments("module:testDebug", "--configuration-cache", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+  }
+
+  @Test
   fun testClasspathResources() {
     val fixtureRoot = File("src/test/projects/test-classpath-resources")
 
