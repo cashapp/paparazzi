@@ -6,7 +6,10 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessor
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.processing.SymbolProcessorProvider
+import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotated
+import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.validate
 import com.squareup.kotlinpoet.ksp.writeTo
@@ -36,9 +39,7 @@ public class PreviewProcessor(
     val dependencies = Dependencies(true, *allFiles.toTypedArray())
     val isTestSourceSet = discoverVariant(namespace, dependencies).endsWith("UnitTest")
 
-    val functions = resolver.getSymbolsWithAnnotation("app.cash.paparazzi.annotations.Paparazzi")
-      .filterIsInstance<KSFunctionDeclaration>()
-      .toList()
+    val functions = resolver.findPaparazziFunctions()
 
     logger.log("found ${functions.size} function(s)")
     val generated = PaparazziPoet(logger, namespace).buildFiles(functions, isTestSourceSet)
@@ -49,6 +50,72 @@ public class PreviewProcessor(
     writeServiceRegistration(generated.providerClassNames, dependencies)
 
     return functions.filterNot { it.validate() }
+  }
+
+  /**
+   * Functions annotated with `@Paparazzi`, either directly or through an annotation class that is
+   * itself (transitively) annotated with it:
+   *
+   * ```
+   * @Paparazzi
+   * @Preview
+   * annotation class Snapshot
+   *
+   * @Snapshot
+   * @Composable
+   * fun Button() = ...
+   * ```
+   *
+   * [Resolver.getSymbolsWithAnnotation] only sees annotation classes declared in this module, so
+   * the module's functions are also checked against annotation classes from dependencies.
+   */
+  private fun Resolver.findPaparazziFunctions(): List<KSFunctionDeclaration> {
+    val markers = linkedSetOf<String>()
+    val pending = ArrayDeque(listOf(PAPARAZZI_ANNOTATION))
+    val functions = linkedSetOf<KSFunctionDeclaration>()
+    while (pending.isNotEmpty()) {
+      val marker = pending.removeFirst()
+      if (!markers.add(marker)) continue
+      getSymbolsWithAnnotation(marker).forEach { symbol ->
+        when {
+          symbol is KSFunctionDeclaration -> functions += symbol
+          symbol is KSClassDeclaration && symbol.classKind == ClassKind.ANNOTATION_CLASS ->
+            symbol.qualifiedName?.asString()?.let(pending::addLast)
+        }
+      }
+    }
+
+    val isMarker = MarkerMatcher(markers)
+    getAllFiles()
+      .flatMap { it.declarations.allFunctions() }
+      .filter { function -> function !in functions && function.annotations.any { isMarker(it.declaration()) } }
+      .forEach { functions += it }
+    return functions.toList()
+  }
+
+  private fun Sequence<KSDeclaration>.allFunctions(): Sequence<KSFunctionDeclaration> =
+    flatMap { declaration ->
+      when (declaration) {
+        is KSFunctionDeclaration -> sequenceOf(declaration)
+        is KSClassDeclaration -> declaration.declarations.allFunctions()
+        else -> emptySequence()
+      }
+    }
+
+  /** Whether an annotation class is, or is transitively annotated with, one of [markers]. */
+  private class MarkerMatcher(private val markers: Set<String>) {
+    private val cache = mutableMapOf<String, Boolean>()
+
+    operator fun invoke(declaration: KSDeclaration): Boolean {
+      val name = declaration.qualifiedName?.asString() ?: return false
+      if (name in markers) return true
+      if (declaration !is KSClassDeclaration || declaration.classKind != ClassKind.ANNOTATION_CLASS) return false
+      cache[name]?.let { return it }
+      cache[name] = false // guards against cycles
+      return declaration.annotations
+        .any { invoke(it.declaration()) }
+        .also { cache[name] = it }
+    }
   }
 
   /**
@@ -76,3 +143,5 @@ public class PreviewProcessor(
 
   private fun KSPLogger.log(message: String) = info("PreviewProcessor - $message")
 }
+
+private const val PAPARAZZI_ANNOTATION = "app.cash.paparazzi.annotations.Paparazzi"

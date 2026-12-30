@@ -1,9 +1,6 @@
 package app.cash.paparazzi.preview.lints
 
-import com.android.tools.lint.detector.api.AnnotationInfo
-import com.android.tools.lint.detector.api.AnnotationUsageInfo
-import com.android.tools.lint.detector.api.AnnotationUsageType
-import com.android.tools.lint.detector.api.AnnotationUsageType.DEFINITION
+import com.android.tools.lint.client.api.UElementHandler
 import com.android.tools.lint.detector.api.Category
 import com.android.tools.lint.detector.api.Detector
 import com.android.tools.lint.detector.api.Implementation
@@ -12,33 +9,31 @@ import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.Scope
 import com.android.tools.lint.detector.api.Severity
 import com.android.tools.lint.detector.api.SourceCodeScanner
+import com.intellij.psi.PsiClass
+import org.jetbrains.uast.UAnnotation
+import org.jetbrains.uast.UClass
 import org.jetbrains.uast.UElement
 import org.jetbrains.uast.UMethod
+import org.jetbrains.uast.UastFacade
 import org.jetbrains.uast.UastVisibility
 
 public class PaparazziPreviewDetector : Detector(), SourceCodeScanner {
-  override fun applicableAnnotations(): List<String> = listOf(PAPARAZZI_ANNOTATION)
+  override fun getApplicableUastTypes(): List<Class<out UElement>> = listOf(UMethod::class.java)
 
-  override fun isApplicableAnnotationUsage(type: AnnotationUsageType): Boolean =
-    type == DEFINITION || super.isApplicableAnnotationUsage(type)
+  override fun createUastHandler(context: JavaContext): UElementHandler =
+    object : UElementHandler() {
+      override fun visitMethod(node: UMethod) {
+        // @Paparazzi directly, or a custom annotation class that is (transitively) marked with it.
+        val paparazziAnnotation = node.uAnnotations
+          .firstOrNull { it.isOrMetaAnnotatedWith(setOf(PAPARAZZI_ANNOTATION)) }
+          ?: return
+        check(context, node, paparazziAnnotation)
+      }
+    }
 
-  override fun inheritAnnotation(annotation: String): Boolean = false
-
-  @Suppress("UnstableApiUsage")
-  override fun visitAnnotationUsage(
-    context: JavaContext,
-    element: UElement,
-    annotationInfo: AnnotationInfo,
-    usageInfo: AnnotationUsageInfo
-  ) {
-    val qualifiedName = annotationInfo.qualifiedName
-    if (qualifiedName != PAPARAZZI_ANNOTATION) return
-
-    val annotatedMethod = annotationInfo.annotation.uastParent as? UMethod
-      ?: throw IllegalStateException("Expected annotated method given declared target type")
-
+  private fun check(context: JavaContext, annotatedMethod: UMethod, element: UAnnotation) {
     val annotatedMethodName = annotatedMethod.name
-    val hasComposable = annotatedMethod.annotations.any { it.qualifiedName == COMPOSABLE_ANNOTATION }
+    val hasComposable = annotatedMethod.uAnnotations.any { it.qualifiedName == COMPOSABLE_ANNOTATION }
     if (!hasComposable) {
       context.report(
         issue = COMPOSABLE_NOT_DETECTED,
@@ -48,7 +43,9 @@ public class PaparazziPreviewDetector : Detector(), SourceCodeScanner {
       )
     }
 
-    val hasPreview = annotatedMethod.annotations.any { it.qualifiedName == PREVIEW_ANNOTATION }
+    val hasPreview = annotatedMethod.uAnnotations.any {
+      it.isOrMetaAnnotatedWith(setOf(PREVIEW_ANNOTATION, PREVIEW_CONTAINER_ANNOTATION))
+    }
     if (!hasPreview) {
       context.report(
         issue = PREVIEW_NOT_DETECTED,
@@ -68,10 +65,42 @@ public class PaparazziPreviewDetector : Detector(), SourceCodeScanner {
     }
   }
 
+  /**
+   * Whether this annotation is one of [targets], or its class is annotated with one of them at any
+   * depth. [visited] guards against cycles such as `@Target` and `@Retention`.
+   */
+  private fun UAnnotation.isOrMetaAnnotatedWith(
+    targets: Set<String>,
+    visited: MutableSet<String> = mutableSetOf()
+  ): Boolean {
+    val name = qualifiedName ?: return false
+    if (name in targets) return true
+    if (!visited.add(name)) return false
+    val annotationClass = resolve() ?: return false
+    val uClass = UastFacade.convertElementWithParent(annotationClass.navigationElement, UClass::class.java) as? UClass
+    return uClass?.uAnnotations?.any { it.isOrMetaAnnotatedWith(targets, visited) }
+      ?: annotationClass.isOrMetaAnnotatedWith(targets, visited)
+  }
+
+  /** Fallback for compiled annotation classes that UAST can't convert. */
+  private fun PsiClass.isOrMetaAnnotatedWith(targets: Set<String>, visited: MutableSet<String>): Boolean =
+    modifierList?.annotations.orEmpty().any { annotation ->
+      val name = annotation.qualifiedName
+      when {
+        name == null -> false
+        name in targets -> true
+        !visited.add(name) -> false
+        else -> annotation.resolveAnnotationType()?.isOrMetaAnnotatedWith(targets, visited) == true
+      }
+    }
+
   internal companion object {
     private const val PAPARAZZI_ANNOTATION = "app.cash.paparazzi.annotations.Paparazzi"
     private const val COMPOSABLE_ANNOTATION = "androidx.compose.runtime.Composable"
     private const val PREVIEW_ANNOTATION = "androidx.compose.ui.tooling.preview.Preview"
+
+    // Compiled annotation classes that repeat @Preview carry this container instead.
+    private const val PREVIEW_CONTAINER_ANNOTATION = "androidx.compose.ui.tooling.preview.Preview.Container"
 
     val COMPOSABLE_NOT_DETECTED: Issue = Issue.create(
       id = "ComposableAnnotationNotFound",
