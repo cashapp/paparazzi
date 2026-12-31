@@ -126,7 +126,9 @@ public class HtmlReportWriter @JvmOverloads constructor(
           } else {
             val goldenImage = ImageIO.read(goldenFile)
             val snapshotImage = ImageIO.read(snapshotFile)
-            if (!goldenImage.hasSamePixels(snapshotImage)) {
+            if (ImageUtils.sizesDifferTooMuch(goldenImage, snapshotImage)) {
+              snapshotFile.copyTo(target = goldenFile, overwrite = true)
+            } else if (!goldenImage.hasSamePixels(snapshotImage)) {
               val result = ImageUtils.compareImages(goldenImage, snapshotImage, differ)
               if (result.second > maxPercentDifference) {
                 snapshotFile.copyTo(target = goldenFile, overwrite = true)

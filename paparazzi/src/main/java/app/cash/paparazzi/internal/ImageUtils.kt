@@ -69,10 +69,10 @@ internal object ImageUtils {
     val imageName = getName(relativePath)
     var error = when {
       percentDifference > maxPercentDifferent -> "Images differ (by %f%%)".format(percentDifference)
-      abs(goldenImageWidth - imageWidth) >= 2 ->
+      sizesDifferTooMuch(goldenImageWidth, imageWidth) ->
         "Widths differ too much for $imageName: ${goldenImageWidth}x$goldenImageHeight vs ${imageWidth}x$imageHeight"
 
-      abs(goldenImageHeight - imageHeight) >= 2 ->
+      sizesDifferTooMuch(goldenImageHeight, imageHeight) ->
         "Heights differ too much for $imageName: ${goldenImageWidth}x$goldenImageHeight vs ${imageWidth}x$imageHeight"
 
       else -> null
@@ -130,6 +130,12 @@ internal object ImageUtils {
       throw AssertionError(error)
     }
   }
+
+  /** Returns true if verification rejects [image] for its size, whatever the percent difference of its pixels. */
+  fun sizesDifferTooMuch(goldenImage: BufferedImage, image: BufferedImage): Boolean =
+    sizesDifferTooMuch(goldenImage.width, image.width) || sizesDifferTooMuch(goldenImage.height, image.height)
+
+  private fun sizesDifferTooMuch(goldenSize: Int, size: Int) = abs(goldenSize - size) >= 2
 
   @Throws(IOException::class)
   fun compareImages(goldenImage: BufferedImage, image: BufferedImage, differ: Differ): Pair<BufferedImage, Float> {
