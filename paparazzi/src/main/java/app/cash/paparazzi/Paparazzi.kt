@@ -148,6 +148,14 @@ public class Paparazzi @JvmOverloads constructor(
     }
   }
 
+  /** Snapshots [composable] as it looks [offsetMillis] after it was first shown. */
+  public fun snapshot(name: String? = null, offsetMillis: Long, composable: @Composable () -> Unit) {
+    createFrameHandler(name).use { handler ->
+      frameHandler = handler
+      sdk.snapshot(offsetMillis, composable)
+    }
+  }
+
   @JvmOverloads
   public fun snapshot(view: View, name: String? = null, offsetMillis: Long = 0L) {
     createFrameHandler(name).use { handler ->

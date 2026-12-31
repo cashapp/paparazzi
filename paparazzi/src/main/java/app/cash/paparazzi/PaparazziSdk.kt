@@ -55,6 +55,7 @@ import app.cash.paparazzi.internal.PaparazziOnBackPressedDispatcherOwner
 import app.cash.paparazzi.internal.PaparazziSavedStateRegistryOwner
 import app.cash.paparazzi.internal.Renderer
 import app.cash.paparazzi.internal.SessionParamsBuilder
+import app.cash.paparazzi.internal.earliestDueMillis
 import app.cash.paparazzi.internal.interceptors.EditModeInterceptor
 import app.cash.paparazzi.internal.layoutlib.LayoutlibPatch
 import app.cash.paparazzi.internal.layoutlib.RenderSizingState
@@ -198,6 +199,7 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   public fun teardown() {
+    runDueWork()
     renderSession.release()
     bridgeRenderSession.dispose()
     Looper_Accessor.cleanupThread()
@@ -209,13 +211,19 @@ public class PaparazziSdk @JvmOverloads constructor(
   public fun <V : View> inflate(@LayoutRes layoutId: Int): V = layoutInflater.inflate(layoutId, null) as V
 
   public fun snapshot(composable: @Composable () -> Unit) {
-    val hostView = ComposeView(context).apply {
-      layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-    }
-    hostView.setContent(composable)
-
-    snapshot(hostView)
+    snapshot(composeHost(composable))
   }
+
+  /** Snapshots [composable] as it looks [offsetMillis] after it was first shown. */
+  public fun snapshot(offsetMillis: Long, composable: @Composable () -> Unit) {
+    snapshot(composeHost(composable), offsetMillis)
+  }
+
+  private fun composeHost(composable: @Composable () -> Unit): View =
+    ComposeView(context).apply {
+      layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+      setContent(composable)
+    }
 
   @JvmOverloads
   public fun snapshot(view: View, offsetMillis: Long = 0L) {
@@ -243,6 +251,7 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
 
     logger.flushErrors()
+    runDueWork()
     renderSession.release()
     bridgeRenderSession.dispose()
     Looper_Accessor.cleanupThread()
@@ -291,6 +300,9 @@ public class PaparazziSdk @JvmOverloads constructor(
       }
     }
 
+    // Work posted since the last frame, for example while the test built this view, is due at the
+    // old time. Run it before the clock restarts at zero, or it waits until that time comes again.
+    runDueWork()
     System_Delegate.setNanosTime(0L)
 
     // Set up an UncaughtExceptionHandler to ensure that uncaught exceptions are propagated to the
@@ -372,6 +384,9 @@ public class PaparazziSdk @JvmOverloads constructor(
         RenderSizingState.canvasSizedForContent =
           sessionParams.renderingMode == RenderingMode.NORMAL
       }
+      // Compose content attached a window recomposer. Plain Views keep rendering their first frame
+      // at the offset, as before.
+      if (recomposer != null) playUntil(startNanos)
       for (frame in 0 until frameCount) {
         val nowNanos = (startNanos + (frame * 1_000_000_000.0 / fps)).toLong()
 
@@ -443,6 +458,53 @@ public class PaparazziSdk @JvmOverloads constructor(
    */
   private fun RenderSession.readLogicalImage(): BufferedImage =
     checkNotNull(recyclableImage) { "Render session produced no image" }.use { it.copy }
+
+  /**
+   * Runs the handler messages and frame callbacks already due on the session clock.
+   *
+   * Compose's process-wide AndroidUiDispatcher posts at most one frame callback and one message at
+   * a time and waits for them to run. One left in the queue when the clock restarts at zero holds
+   * back every Compose frame until the clock catches up, and one released with its session blocks
+   * Compose frames for the rest of the process.
+   */
+  private fun runDueWork() {
+    withTime(SystemClock_Delegate.uptimeNanos(), tickVsync = false) {}
+  }
+
+  /**
+   * Plays the content from time zero to [startNanos] without capturing it, so the first capture
+   * shows the content [startNanos] after it was attached, as a GIF frame at that time does.
+   *
+   * Renders at time zero and then at each time something is scheduled: a frame interval after the
+   * last frame while a frame is requested, and the due time of each later handler message. Content
+   * that requests no frames, such as static content, jumps straight to [startNanos].
+   */
+  private fun playUntil(startNanos: Long) {
+    var nowNanos = 0L
+    while (nowNanos < startNanos) {
+      withTime(nowNanos) {
+        resetExpandBaseline()
+        val result = renderSession.render(true)
+        if (result.status == ERROR_UNKNOWN) {
+          throw result.exception
+        }
+      }
+      nowNanos = nextScheduledNanos(nowNanos, startNanos)
+    }
+  }
+
+  private fun nextScheduledNanos(nowNanos: Long, limitNanos: Long): Long {
+    val data = RenderAction.getCurrentContext().sessionInteractiveData
+    var next = limitNanos
+    data.choreographerCallbacks.earliestDueMillis()?.let { dueMillis ->
+      next = minOf(next, maxOf(nowNanos + FRAME_INTERVAL_NANOS, TimeUnit.MILLISECONDS.toNanos(dueMillis)))
+    }
+    // Messages already due were posted during this frame and run at the next step anyway.
+    data.handlerMessageQueue.earliestDueMillis(after = TimeUnit.NANOSECONDS.toMillis(nowNanos))?.let { dueMillis ->
+      next = minOf(next, TimeUnit.MILLISECONDS.toNanos(dueMillis))
+    }
+    return next
+  }
 
   private fun withTime(timeNanos: Long, tickVsync: Boolean = true, block: () -> Unit) {
     val frameNanos = timeNanos
@@ -685,6 +747,9 @@ public class PaparazziSdk @JvmOverloads constructor(
     private var vsyncNanos = TimeUnit.MILLISECONDS.toNanos(1L)
 
     private var lastFrameTimeNanos = 0L
+
+    /** Choreographer_Delegate reports a 60 Hz display. */
+    private const val FRAME_INTERVAL_NANOS = 1_000_000_000L / 60
 
     internal lateinit var renderer: Renderer
     internal val isInitialized get() = ::renderer.isInitialized
