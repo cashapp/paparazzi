@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+* Compose content that animates in as soon as it's shown, such as `AnimatedVisibility` or `AnimatedContent` with a `MutableTransitionState` whose target is already set, plays its enter animation again instead of starting at the end state. This regressed with Layoutlib 17.0.4.
+
 ## [2.0.0-alpha06] - 2026-12-18
 
 This release moves to LayoutLib 17, which addresses the CVE in earlier layoutlib versions, and targets API 37.
