@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### New
+* Add `app.cash.paparazzi.renderAtOutputSize=true` to render snapshots at their output size instead of rendering at the device's resolution and scaling down. Rendering is faster and snapshots are about 25% smaller. The screen keeps the device's dp size, so layouts and resource qualifiers are unchanged, but text and edges are drawn rather than downsampled, so goldens need re-recording once after enabling it. It applies to `RenderingMode.NORMAL` without `useDeviceResolution`; other modes keep scaling.
+
 ## [2.0.0-alpha06] - 2026-12-18
 
 This release moves to LayoutLib 17, which addresses the CVE in earlier layoutlib versions, and targets API 37.

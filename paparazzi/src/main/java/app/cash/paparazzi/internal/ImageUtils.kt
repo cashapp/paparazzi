@@ -286,10 +286,9 @@ internal object ImageUtils {
     }
   }
 
-  fun getThumbnailScale(image: BufferedImage): Double {
-    val maxDimension = max(image.width, image.height)
-    return THUMBNAIL_SIZE / maxDimension.toDouble()
-  }
+  fun getThumbnailScale(image: BufferedImage): Double = getThumbnailScale(image.width, image.height)
+
+  fun getThumbnailScale(width: Int, height: Int): Double = THUMBNAIL_SIZE / max(width, height).toDouble()
 
   private fun setRenderingHints(g2: Graphics2D) {
     g2.setRenderingHint(KEY_INTERPOLATION, VALUE_INTERPOLATION_BILINEAR)

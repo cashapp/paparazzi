@@ -69,6 +69,7 @@ import com.android.layoutlib.bridge.Bridge
 import com.android.layoutlib.bridge.BridgeRenderSession
 import com.android.layoutlib.bridge.impl.RenderAction
 import com.android.layoutlib.bridge.impl.RenderSessionImpl
+import com.android.resources.Density
 import com.android.resources.ScreenRound
 import com.android.tools.idea.validator.LayoutValidator
 import com.android.tools.idea.validator.ValidatorData.Level
@@ -129,6 +130,10 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   private val logger = PaparazziLogger()
+  private val renderAtOutputSize =
+    System.getProperty("app.cash.paparazzi.renderAtOutputSize")?.toBoolean() == true
+  private var requestedDeviceConfig = deviceConfig
+  private var requestedRenderingMode = renderingMode
   private lateinit var sessionParams: SessionParams
   private lateinit var renderSession: RenderSessionImpl
   private lateinit var bridgeRenderSession: RenderSession
@@ -171,7 +176,7 @@ public class PaparazziSdk @JvmOverloads constructor(
     sessionParamsBuilder = sessionParamsBuilder
       .copy(
         layoutPullParser = LayoutPullParser.createFromString(contentRoot(renderingMode)),
-        deviceConfig = deviceConfig,
+        deviceConfig = renderDeviceConfig(deviceConfig, renderingMode),
         renderingMode = renderingMode,
         supportsRtl = supportsRtl,
         decor = showSystemUi,
@@ -252,9 +257,7 @@ public class PaparazziSdk @JvmOverloads constructor(
       )
 
     if (deviceConfig != null) {
-      sessionParamsBuilder = sessionParamsBuilder.copy(
-        deviceConfig = deviceConfig
-      )
+      requestedDeviceConfig = deviceConfig
     }
 
     if (theme != null) {
@@ -262,8 +265,13 @@ public class PaparazziSdk @JvmOverloads constructor(
     }
 
     if (renderingMode != null) {
+      requestedRenderingMode = renderingMode
       sessionParamsBuilder = sessionParamsBuilder.copy(renderingMode = renderingMode)
     }
+
+    sessionParamsBuilder = sessionParamsBuilder.copy(
+      deviceConfig = renderDeviceConfig(requestedDeviceConfig, requestedRenderingMode)
+    )
 
     sessionParams = sessionParamsBuilder.build()
     renderSession = createRenderSession(sessionParams)
@@ -503,6 +511,39 @@ public class PaparazziSdk @JvmOverloads constructor(
     val scale = ImageUtils.getThumbnailScale(image)
     // Only scale images down, so we don't waste storage space enlarging smaller layouts.
     return if (scale < 1f && !useDeviceResolution) ImageUtils.scale(image, scale, scale) else image
+  }
+
+  /**
+   * With `app.cash.paparazzi.renderAtOutputSize`, renders at the size [scaleImage] would otherwise
+   * shrink the frame to, by lowering the device's pixels and density together. That draws fewer
+   * pixels and skips the scale. It picks the highest density within the thumbnail budget that keeps
+   * the screen a whole number of pixels, so the screen's dp size, and with it the layout and
+   * resource qualifiers, stay the same.
+   *
+   * Only [RenderingMode.NORMAL] produces a frame of the screen's size; the other modes size the
+   * frame from the content, which isn't known until it renders.
+   */
+  private fun renderDeviceConfig(deviceConfig: DeviceConfig, renderingMode: RenderingMode): DeviceConfig {
+    if (!renderAtOutputSize || useDeviceResolution || renderingMode != RenderingMode.NORMAL) {
+      return deviceConfig
+    }
+    // The accessibility legend doubles the frame's width.
+    val frameWidthFactor = if (renderExtensions.any { it is AccessibilityRenderExtension }) 2 else 1
+    val scale = ImageUtils.getThumbnailScale(deviceConfig.screenWidth * frameWidthFactor, deviceConfig.screenHeight)
+    if (scale >= 1.0) return deviceConfig
+
+    val dpi = deviceConfig.density.dpiValue
+    val maxDpi = (dpi * scale).toInt()
+    val renderDpi = (maxDpi downTo 1).firstOrNull {
+      deviceConfig.screenWidth * it % dpi == 0 && deviceConfig.screenHeight * it % dpi == 0
+    } ?: maxDpi
+    return deviceConfig.copy(
+      screenWidth = deviceConfig.screenWidth * renderDpi / dpi,
+      screenHeight = deviceConfig.screenHeight * renderDpi / dpi,
+      xdpi = deviceConfig.xdpi * renderDpi / dpi,
+      ydpi = deviceConfig.ydpi * renderDpi / dpi,
+      density = Density.create(renderDpi)
+    )
   }
 
   private fun validateLayoutAccessibility(view: View, image: BufferedImage? = null) {
