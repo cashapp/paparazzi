@@ -214,7 +214,10 @@ public class PaparazziSdk @JvmOverloads constructor(
     snapshot(composeHost(composable))
   }
 
-  /** Snapshots [composable] as it looks [offsetMillis] after it was first shown. */
+  /**
+   * Snapshots [composable] as it looks [offsetMillis] after it was first shown. Render-thread
+   * animations, such as ripples, aren't advanced to the offset.
+   */
   public fun snapshot(offsetMillis: Long, composable: @Composable () -> Unit) {
     snapshot(composeHost(composable), offsetMillis)
   }
@@ -475,16 +478,20 @@ public class PaparazziSdk @JvmOverloads constructor(
    * Plays the content from time zero to [startNanos] without capturing it, so the first capture
    * shows the content [startNanos] after it was attached, as a GIF frame at that time does.
    *
-   * Renders at time zero and then at each time something is scheduled: a frame interval after the
-   * last frame while a frame is requested, and the due time of each later handler message. Content
-   * that requests no frames, such as static content, jumps straight to [startNanos].
+   * Runs a frame at time zero and then at each time something is scheduled: a frame interval after
+   * the last frame while a frame is requested, and the due time of each later handler message.
+   * Content that requests no frames, such as static content, jumps straight to [startNanos].
+   *
+   * These frames are laid out but not drawn, because render() is the costly part of a snapshot.
+   * Render-thread animations, such as ripples, only start and advance in drawn frames, so they show
+   * their state at the start of the offset.
    */
   private fun playUntil(startNanos: Long) {
     var nowNanos = 0L
     while (nowNanos < startNanos) {
       withTime(nowNanos) {
         resetExpandBaseline()
-        val result = renderSession.render(true)
+        val result = renderSession.measure()
         if (result.status == ERROR_UNKNOWN) {
           throw result.exception
         }

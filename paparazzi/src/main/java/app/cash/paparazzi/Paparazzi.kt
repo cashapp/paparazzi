@@ -148,7 +148,10 @@ public class Paparazzi @JvmOverloads constructor(
     }
   }
 
-  /** Snapshots [composable] as it looks [offsetMillis] after it was first shown. */
+  /**
+   * Snapshots [composable] as it looks [offsetMillis] after it was first shown. Render-thread
+   * animations, such as ripples, aren't advanced to the offset.
+   */
   public fun snapshot(name: String? = null, offsetMillis: Long, composable: @Composable () -> Unit) {
     createFrameHandler(name).use { handler ->
       frameHandler = handler
