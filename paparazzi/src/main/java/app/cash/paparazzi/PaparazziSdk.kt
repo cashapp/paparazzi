@@ -367,6 +367,10 @@ public class PaparazziSdk @JvmOverloads constructor(
         if (result.status == ERROR_UNKNOWN) {
           throw result.exception
         }
+        // measure() sized the canvas for the content as it was then. Keep the first render from
+        // traversing before it sizes the canvas again for anything the first frame changes.
+        RenderSizingState.canvasSizedForContent =
+          sessionParams.renderingMode == RenderingMode.NORMAL
       }
       for (frame in 0 until frameCount) {
         val nowNanos = (startNanos + (frame * 1_000_000_000.0 / fps)).toLong()
