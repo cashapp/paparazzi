@@ -45,7 +45,7 @@ public class SnapshotVerifier @JvmOverloads constructor(
   }
 
   override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int): FrameHandler {
-    return object : FrameHandler {
+    return object : HierarchyFrameHandler {
       val snapshotDir = if (fps == -1) imagesDirectory else videosDirectory
       val expected = File(snapshotDir, snapshot.toFileName(extension = "png"))
       val failurePath = File(failureDir, "delta-${expected.name}").toOkioPath()
@@ -55,7 +55,7 @@ public class SnapshotVerifier @JvmOverloads constructor(
         null
       }
 
-      override fun handle(image: BufferedImage) {
+      override fun handle(image: BufferedImage, hierarchy: String?) {
         if (pngVerifier != null) {
           pngVerifier.verifyFrame(image)
           return
@@ -82,7 +82,8 @@ public class SnapshotVerifier @JvmOverloads constructor(
           goldenImage = goldenImage,
           maxPercentDifferent = maxPercentDifference,
           failureDir = failureDir,
-          differ = differ
+          differ = differ,
+          hierarchy = hierarchy
         )
       }
 

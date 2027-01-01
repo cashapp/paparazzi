@@ -44,7 +44,11 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.cash.paparazzi.accessibility.AccessibilityElementCollector
+import app.cash.paparazzi.accessibility.AccessibilityFrame
+import app.cash.paparazzi.accessibility.AccessibilityHierarchyJsonSerializer
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
+import app.cash.paparazzi.accessibility.getWindowViews
 import app.cash.paparazzi.agent.InterceptorRegistrar
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
@@ -127,6 +131,8 @@ public class PaparazziSdk @JvmOverloads constructor(
   ) {
     this.validateAccessibility = validateAccessibility
   }
+
+  internal var currentHierarchyHandler: () -> HierarchyFrameHandler? = { null }
 
   private val logger = PaparazziLogger()
   private lateinit var sessionParams: SessionParams
@@ -276,6 +282,10 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   private fun takeSnapshots(view: View, startNanos: Long, fps: Int, frameCount: Int) {
+    val accessibilityHandler = currentHierarchyHandler()?.takeIf {
+      fps == -1 && System.getProperty(Flags.EMBED_ACCESSIBILITY).toBoolean() &&
+        renderExtensions.none { it is AccessibilityRenderExtension }
+    }
     val viewGroup = bridgeRenderSession.rootViews[0].viewObject as ViewGroup
     val modifiedView = renderExtensions.fold(view) { currentView, renderExtension ->
       val currentSessionRenderingMode = sessionParams.renderingMode
@@ -391,7 +401,12 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
           validateLayoutAccessibility(modifiedView, image)
         }
-        onNewFrame(scaleImage(frameImage(image)))
+        val snapshotImage = scaleImage(frameImage(image))
+        if (accessibilityHandler == null) {
+          onNewFrame(snapshotImage)
+        } else {
+          accessibilityHandler.handle(snapshotImage, captureHierarchy(viewGroup.rootView, image, snapshotImage))
+        }
       }
     } finally {
       if (hasLifecycleOwnerRuntime) {
@@ -416,6 +431,17 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       Thread.setDefaultUncaughtExceptionHandler(previousUncaughtExceptionHandler)
     }
+  }
+
+  private fun captureHierarchy(primaryRoot: View, render: BufferedImage, snapshot: BufferedImage): String {
+    val roots = primaryRoot.context.getWindowViews().filterNot { it === primaryRoot } + primaryRoot
+    return AccessibilityHierarchyJsonSerializer().toJson(
+      AccessibilityFrame(
+        elements = AccessibilityElementCollector().collect(roots),
+        width = render.width, height = render.height,
+        imageWidth = snapshot.width, imageHeight = snapshot.height
+      )
+    )
   }
 
   /**

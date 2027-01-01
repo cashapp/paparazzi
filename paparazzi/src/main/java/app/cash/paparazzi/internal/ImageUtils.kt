@@ -21,6 +21,7 @@ import app.cash.paparazzi.Differ.DiffResult.Different
 import app.cash.paparazzi.Differ.DiffResult.Identical
 import app.cash.paparazzi.Differ.DiffResult.Similar
 import app.cash.paparazzi.internal.apng.ApngWriter
+import app.cash.paparazzi.internal.apng.PngHierarchy
 import okio.Path.Companion.toPath
 import java.awt.AlphaComposite
 import java.awt.Color
@@ -55,9 +56,18 @@ internal object ImageUtils {
     image: BufferedImage,
     maxPercentDifferent: Double,
     failureDir: File,
-    differ: Differ
+    differ: Differ,
+    hierarchy: String? = null
   ) {
-    if (goldenImage.hasSamePixels(image)) return
+    val hierarchyFailure = hierarchy?.let { PngHierarchy.mismatch(File(relativePath), it) }
+    fun checkHierarchy() {
+      if (hierarchyFailure == null) return
+      val actual = File(failureDir, getName(relativePath))
+      ApngWriter(actual.path.toPath(), fps = -1).use { it.writeImage(image, hierarchy) }
+      throw hierarchyFailure
+    }
+
+    if (goldenImage.hasSamePixels(image)) return checkHierarchy()
     val (deltaImage, percentDifference) = compareImages(goldenImage, image, differ)
 
     val goldenImageWidth = goldenImage.width
@@ -122,13 +132,16 @@ internal object ImageUtils {
           throw IllegalStateException("Unable to delete $actualOutput")
         }
       }
-      ApngWriter(actualOutput.path.toPath(), fps = -1).use { it.writeImage(image) }
+      ApngWriter(actualOutput.path.toPath(), fps = -1).use { it.writeImage(image, hierarchy) }
       error += "Thumbnail for current rendering stored at file://" + actualOutput.path
       error += "\nRun the following command to accept the changes:\n"
       error += "mv ${actualOutput.absolutePath} ${File(relativePath).absolutePath}"
       println(error)
-      throw AssertionError(error)
+      throw AssertionError(error).apply {
+        if (hierarchyFailure != null) addSuppressed(hierarchyFailure)
+      }
     }
+    checkHierarchy()
   }
 
   @Throws(IOException::class)

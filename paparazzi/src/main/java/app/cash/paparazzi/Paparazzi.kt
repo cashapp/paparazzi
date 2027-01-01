@@ -121,6 +121,7 @@ public class Paparazzi @JvmOverloads constructor(
       onNewFrame = { frameHandler.handle(it) },
       useDeviceResolution = useDeviceResolution
     )
+    sdk.currentHierarchyHandler = { frameHandler as? HierarchyFrameHandler }
     sdk.setup()
     this.testName = testName
     sdk.prepare()

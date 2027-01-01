@@ -62,16 +62,13 @@ internal class ApngReader(
   var height = 0
 
   init {
-    if (!source.rangeEquals(0L, PNG_SIG)) {
-      throw IOException(
-        "Missing valid PNG header " +
-          "expected: [${PNG_SIG.hex()}] " +
-          "actual: [${source.readByteString(PNG_SIG.size.toLong()).hex()}]"
-      )
+    try {
+      source.readPngSignature()
+      processMetadata()
+    } catch (failure: Throwable) {
+      close()
+      throw failure
     }
-
-    source.skip(PNG_SIG.size.toLong())
-    processMetadata()
   }
 
   fun readNextFrame(): BufferedImage? {
@@ -119,6 +116,7 @@ internal class ApngReader(
       val (currentHeader, data) = source.readChunk()
       when (currentHeader) {
         IHDR -> data.readIHDR()
+        Header.ITXT -> Unit // Still verification reads the hierarchy separately.
         ACTL -> data.readACTL()
         FCTL -> data.readFCTL()
         IDAT -> data.readIDAT()
@@ -226,18 +224,10 @@ internal class ApngReader(
   private fun BufferedSource.readChunk(): Pair<Header, BufferedSource> {
     val dataLength = readInt()
     val chunkId = readByteArray(4L)
-    val data = readByteArray(dataLength.toLong())
-    val crc = readInt()
-
-    crcEngine.reset()
-    crcEngine.update(chunkId, 0, 4)
-    if (dataLength > 0) crcEngine.update(data, 0, dataLength)
-
-    if (crcEngine.value.toInt() != crc) {
-      throw IOException("CRC Mismatch decoding ${chunkId.decodeToString()}, invalid data")
-    }
-
-    return Header.valueOf(chunkId.decodeToString().uppercase()) to Buffer().apply { write(data) }
+    val data = readChunkData(chunkId, dataLength, crcEngine)
+    val header =
+      Header.entries.firstOrNull { it.bytes.contentEquals(chunkId) } ?: throw IOException("Unsupported PNG chunk")
+    return header to data
   }
 
   private fun BufferedSource.peekNextChunkId() =
@@ -263,4 +253,23 @@ internal class ApngReader(
     val delayNumerator: Short,
     val delayDenominator: Short
   )
+}
+
+internal fun BufferedSource.readPngSignature() {
+  val signature = readByteString(PNG_SIG.size.toLong())
+  if (signature != PNG_SIG) {
+    throw IOException("Missing valid PNG header expected: [${PNG_SIG.hex()}] actual: [${signature.hex()}]")
+  }
+}
+
+internal fun BufferedSource.readChunkData(type: ByteArray, length: Int, crc: CRC32 = CRC32()): Buffer {
+  if (length < 0) throw IOException("Invalid PNG chunk length")
+  val data = readByteArray(length.toLong())
+  crc.reset()
+  crc.update(type)
+  crc.update(data)
+  if (readInt() != crc.value.toInt()) {
+    throw IOException("CRC Mismatch decoding ${type.decodeToString()}, invalid data")
+  }
+  return Buffer().write(data)
 }

@@ -26,5 +26,11 @@ public interface SnapshotHandler : Closeable {
   }
 }
 
+internal interface HierarchyFrameHandler : SnapshotHandler.FrameHandler {
+  override fun handle(image: BufferedImage) = handle(image, null)
+
+  fun handle(image: BufferedImage, hierarchy: String?)
+}
+
 public fun detectMaxPercentDifferenceDefault(): Double =
   System.getProperty("app.cash.paparazzi.maxPercentDifferenceDefault")?.toDoubleOrNull() ?: 0.01

@@ -28,6 +28,7 @@ internal object PngConstants {
 
   enum class Header(val bytes: ByteArray) {
     IHDR("IHDR".toByteArray()),
+    ITXT("iTXt".toByteArray()),
     ACTL("acTL".toByteArray()),
     FCTL("fcTL".toByteArray()),
     IDAT("IDAT".toByteArray()),
