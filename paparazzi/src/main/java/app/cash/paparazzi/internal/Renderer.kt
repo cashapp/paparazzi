@@ -32,6 +32,10 @@ import java.io.Closeable
 import java.io.File
 import java.nio.file.Paths
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.io.path.name
 
 /** View rendering. */
@@ -49,22 +53,42 @@ internal class Renderer(
       ?: throw RuntimeException("Missing system property for 'paparazzi.layoutlib.resources.root'")
     val layoutlibResDir = File("$layoutlibResourcesRoot/res")
 
-    val frameworkResources = FrameworkResourceRepository.create(
-      resourceDirectoryOrFile = layoutlibResDir.toPath(),
-      languagesToLoad = emptySet(),
-      useCompiled9Patches = false
-    )
-    val projectResources = AppResourceRepository.create(
-      localResourceDirectories = environment.localResourceDirs.map { File(it) },
-      moduleResourceDirectories = environment.moduleResourceDirs.map { File(it) },
-      libraryRepositories = environment.libraryResourceDirs.map { dir ->
-        val resourceDirPath = Paths.get(dir)
-        AarSourceResourceRepository.create(
-          resourceDirectoryOrFile = resourceDirPath,
-          libraryName = resourceDirPath.parent.fileName.name // segment before /res
+    // The framework and each library load into independent repositories, so they load side by
+    // side. Libraries are collected in their original order, which decides which one's resources
+    // take precedence.
+    val loader = Executors.newFixedThreadPool(RESOURCE_LOADING_THREADS) { runnable ->
+      Thread(runnable, "Paparazzi-Resources").apply { isDaemon = true }
+    }
+    val (frameworkResources, projectResources) = try {
+      val frameworkResources = loader.submit(
+        Callable {
+          FrameworkResourceRepository.create(
+            resourceDirectoryOrFile = layoutlibResDir.toPath(),
+            languagesToLoad = emptySet(),
+            useCompiled9Patches = false
+          )
+        }
+      )
+      val libraryRepositories = environment.libraryResourceDirs.map { dir ->
+        loader.submit(
+          Callable {
+            val resourceDirPath = Paths.get(dir)
+            AarSourceResourceRepository.create(
+              resourceDirectoryOrFile = resourceDirPath,
+              libraryName = resourceDirPath.parent.fileName.name // segment before /res
+            )
+          }
         )
       }
-    )
+      val projectResources = AppResourceRepository.create(
+        localResourceDirectories = environment.localResourceDirs.map { File(it) },
+        moduleResourceDirectories = environment.moduleResourceDirs.map { File(it) },
+        libraryRepositories = libraryRepositories.map { it.await() }
+      )
+      frameworkResources.await() to projectResources
+    } finally {
+      loader.shutdownNow()
+    }
 
     sessionParamsBuilder = SessionParamsBuilder(
       layoutlibCallback = layoutlibCallback,
@@ -159,6 +183,14 @@ internal class Renderer(
     }
   }
 
+  /** Rethrows a loading failure as itself, rather than wrapped in an [ExecutionException]. */
+  private fun <T> Future<T>.await(): T =
+    try {
+      get()
+    } catch (e: ExecutionException) {
+      throw e.cause ?: e
+    }
+
   private fun getNativeLibDir(): String {
     val osName = System.getProperty("os.name").lowercase(Locale.US)
     val osLabel = when {
@@ -185,5 +217,9 @@ internal class Renderer(
       println("Objects still linked from the DelegateManager:")
       DelegateManager.dump(System.out)
     }
+  }
+
+  private companion object {
+    private val RESOURCE_LOADING_THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
   }
 }
