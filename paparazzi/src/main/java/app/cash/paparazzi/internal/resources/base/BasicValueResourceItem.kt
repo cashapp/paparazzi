@@ -21,6 +21,7 @@ import com.android.resources.ResourceType
 import com.android.resources.ResourceVisibility
 import com.android.utils.Base128InputStream
 import com.android.utils.HashCodes
+import com.android.utils.XmlUtils
 import java.io.IOException
 
 /**
@@ -63,13 +64,52 @@ internal open class BasicValueResourceItem(
     ): BasicValueResourceItem {
       val value = stream.readString()
       val rawXmlValue = stream.readString()
+      // Studio's rendering value: its XML with <xliff:g> placeholders filled in with their
+      // examples. Paparazzi renders what the device would, so it is read past and not used.
+      stream.readString()
       val item = if (rawXmlValue == null) {
         BasicValueResourceItem(resourceType, name, sourceFile, visibility, value)
       } else {
-        BasicTextValueResourceItem(resourceType, name, sourceFile, visibility, value, rawXmlValue)
+        val restoredValue = restoreXliffContent(value, rawXmlValue)
+        BasicTextValueResourceItem(resourceType, name, sourceFile, visibility, restoredValue, rawXmlValue)
       }
       item.namespaceResolver = resolver
       return item
     }
+
+    /**
+     * Studio stores text with each `<xliff:g>` placeholder's content replaced by `(example)`, or
+     * `${id}` without an example, so its previews read naturally. A device keeps the content, such
+     * as `%1$s`, and so does Paparazzi's XML loader. This puts each placeholder's content, taken
+     * from the raw XML, back in place of what replaced it.
+     */
+    internal fun restoreXliffContent(value: String?, rawXmlValue: String): String? {
+      if (value == null || !rawXmlValue.contains(XLIFF_START)) return value
+      val restored = StringBuilder(value.length)
+      var cursor = 0
+      for (placeholder in XLIFF_PLACEHOLDER.findAll(rawXmlValue)) {
+        val attributes = placeholder.groupValues[1]
+        val example = attribute(attributes, ATTR_EXAMPLE)
+        val id = attribute(attributes, ATTR_ID)
+        val replacement = when {
+          example != null -> "($example)"
+          id != null && id != ATTR_ID -> "\${$id}"
+          else -> continue
+        }
+        val at = value.indexOf(replacement, cursor)
+        if (at < 0) return value
+        restored.append(value, cursor, at).append(placeholder.groupValues[2])
+        cursor = at + replacement.length
+      }
+      return restored.append(value, cursor, value.length).toString()
+    }
+
+    private fun attribute(attributes: String, name: String): String? =
+      Regex("""(?:^|\s)$name="([^"]*)"""").find(attributes)?.groupValues?.get(1)?.let(XmlUtils::fromXmlAttributeValue)
+
+    private const val XLIFF_START = "<xliff:g"
+    private const val ATTR_EXAMPLE = "example"
+    private const val ATTR_ID = "id"
+    private val XLIFF_PLACEHOLDER = Regex("""<xliff:g([^>]*)>(.*?)</xliff:g>""", RegexOption.DOT_MATCHES_ALL)
   }
 }

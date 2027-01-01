@@ -14,6 +14,8 @@ import com.android.utils.Base128InputStream
 import com.google.common.collect.Maps
 import com.google.common.collect.Sets
 import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.TreeSet
@@ -31,13 +33,16 @@ import java.util.zip.ZipFile
  * a side effect of loading the repository from a res directory.
  *
  * Loading from framework_res.jar or a binary cache file is 3-4 times faster than loading
- * from res directory.
+ * from res directory. The layoutlib-resources artifact ships the same precompiled tables
+ * (`resources.bin` and `resources_<language>.bin`) beside its `res` directory, and they are
+ * loaded from there when present.
  *
  * @see FrameworkResJarCreator
  */
 internal class FrameworkResourceRepository private constructor(
   loader: RepositoryLoader<FrameworkResourceRepository>,
-  private val useCompiled9Patches: Boolean
+  private val useCompiled9Patches: Boolean,
+  private val usePrecompiledTables: Boolean
 ) : AarSourceResourceRepository(loader, null) {
   /**
    * Checks if the repository contains resources for the given set of languages.
@@ -68,8 +73,8 @@ internal class FrameworkResourceRepository private constructor(
       return this
     }
 
-    val loader = Loader(this, languageGroups)
-    val newRepository = FrameworkResourceRepository(loader, useCompiled9Patches)
+    val loader = Loader(this, languageGroups, usePrecompiledTables)
+    val newRepository = FrameworkResourceRepository(loader, useCompiled9Patches, usePrecompiledTables)
     newRepository.load(this, loader, languageGroups, loader.loadedLanguageGroups)
     return newRepository
   }
@@ -179,58 +184,94 @@ internal class FrameworkResourceRepository private constructor(
 
     private var languageGroups: Set<String>?
 
+    /** The directory holding precompiled resource tables for a res directory, if it has them. */
+    private val tablesDirectory: Path?
+
     constructor(
       resourceDirectoryOrFile: Path,
-      languageGroups: Set<String>?
+      languageGroups: Set<String>?,
+      usePrecompiledTables: Boolean
     ) : super(resourceDirectoryOrFile, null, ANDROID_NAMESPACE) {
       this.languageGroups = languageGroups
       loadedLanguageGroups = TreeSet()
+      tablesDirectory = findTablesDirectory(resourceDirectoryOrFile, usePrecompiledTables)
     }
 
     constructor(
       sourceRepository: FrameworkResourceRepository,
-      languageGroups: Set<String>?
+      languageGroups: Set<String>?,
+      usePrecompiledTables: Boolean
     ) : super(sourceRepository.resourceDirectoryOrFile, null, ANDROID_NAMESPACE) {
       this.languageGroups = languageGroups
       loadedLanguageGroups = TreeSet(sourceRepository.languageGroups)
+      tablesDirectory = findTablesDirectory(sourceRepository.resourceDirectoryOrFile, usePrecompiledTables)
     }
 
     @SuppressLint("NewApi")
     override fun loadFromZip(repository: FrameworkResourceRepository) {
       try {
         ZipFile(resourceDirectoryOrFile.toFile()).use { zipFile ->
-          if (languageGroups == null) {
-            languageGroups = readLanguageGroups(zipFile)
-          }
-
-          val stringCache = Maps.newHashMapWithExpectedSize<String, String>(10000)
-          val namespaceResolverCache = HashMap<NamespaceResolver, NamespaceResolver>()
-
-          for (language in languageGroups!!) {
-            if (!loadedLanguageGroups.contains(language)) {
-              val entryName = getResourceTableNameForLanguage(language)
-              val zipEntry = zipFile.getEntry(entryName)
-                ?: if (language.isEmpty()) {
-                  throw IOException("\"$entryName\" not found in $resourceDirectoryOrFile")
-                } else {
-                  continue // Requested language may not be represented in the Android framework resources.
-                }
-              Base128InputStream(zipFile.getInputStream(zipEntry)).use { stream ->
-                repository.loadFromStream(stream, stringCache, namespaceResolverCache)
-              }
-            }
-          }
-
-          repository.populatePublicResourcesMap()
-          repository.freezeResources()
+          loadTables(
+            repository,
+            tableNames = { zipFile.stream().map(ZipEntry::getName).toList() },
+            openTable = { name -> zipFile.getEntry(name)?.let(zipFile::getInputStream) }
+          )
         }
       } catch (e: Exception) {
         LOG.severe("Failed to load resources from $resourceDirectoryOrFile: $e")
       }
     }
 
+    /**
+     * Unlike a jar, a table that fails to load here is not swallowed: a partially loaded framework
+     * only fails later, and less clearly, when something looks up a resource that is missing.
+     */
+    private fun loadFromTablesDirectory(repository: FrameworkResourceRepository, tablesDirectory: Path) {
+      loadTables(
+        repository,
+        tableNames = { Files.list(tablesDirectory).use { paths -> paths.map { it.fileName.toString() }.toList() } },
+        openTable = { name ->
+          tablesDirectory.resolve(name).takeIf(Files::isRegularFile)?.let { Files.newInputStream(it).buffered() }
+        }
+      )
+    }
+
+    private fun loadTables(
+      repository: FrameworkResourceRepository,
+      tableNames: () -> List<String>,
+      openTable: (String) -> InputStream?
+    ) {
+      val languageGroups = languageGroups ?: readLanguageGroups(tableNames()).also { languageGroups = it }
+
+      val stringCache = Maps.newHashMapWithExpectedSize<String, String>(10000)
+      val namespaceResolverCache = HashMap<NamespaceResolver, NamespaceResolver>()
+
+      for (language in languageGroups) {
+        if (!loadedLanguageGroups.contains(language)) {
+          val tableName = getResourceTableNameForLanguage(language)
+          val table = openTable(tableName)
+            ?: if (language.isEmpty()) {
+              throw IOException("\"$tableName\" not found in $resourceDirectoryOrFile")
+            } else {
+              continue // Requested language may not be represented in the Android framework resources.
+            }
+          Base128InputStream(table).use { stream ->
+            repository.loadFromStream(stream, stringCache, namespaceResolverCache)
+          }
+        }
+      }
+
+      repository.populatePublicResourcesMap()
+      repository.freezeResources()
+    }
+
     override fun loadRepositoryContents(repository: FrameworkResourceRepository) {
-      super.loadRepositoryContents(repository)
+      val tablesDirectory = tablesDirectory
+      if (tablesDirectory != null) {
+        loadFromTablesDirectory(repository, tablesDirectory)
+      } else {
+        super.loadRepositoryContents(repository)
+      }
       val languageGroups = languageGroups ?: repository.languageGroups
       repository.languageGroups += languageGroups
     }
@@ -291,12 +332,16 @@ internal class FrameworkResourceRepository private constructor(
     }
 
     companion object {
-      @SuppressLint("NewApi")
-      private fun readLanguageGroups(zipFile: ZipFile): Set<String> {
+      private fun findTablesDirectory(resourceDirectoryOrFile: Path, usePrecompiledTables: Boolean): Path? {
+        if (!usePrecompiledTables || !Files.isDirectory(resourceDirectoryOrFile)) return null
+        return resourceDirectoryOrFile.toAbsolutePath().parent
+          ?.takeIf { Files.isRegularFile(it.resolve(getResourceTableNameForLanguage(""))) }
+      }
+
+      private fun readLanguageGroups(tableNames: List<String>): Set<String> {
         val result = sortedSetOf<String>(comparator = Comparator.naturalOrder())
         result += ""
-        zipFile.stream().forEach { entry: ZipEntry ->
-          val name = entry.name
+        tableNames.forEach { name ->
           if (name.startsWith(RESOURCES_TABLE_PREFIX) &&
             name.endsWith(RESOURCE_TABLE_SUFFIX) &&
             name.length == RESOURCES_TABLE_PREFIX.length + RESOURCE_TABLE_SUFFIX.length + 2 &&
@@ -342,17 +387,19 @@ internal class FrameworkResourceRepository private constructor(
      * @param resourceDirectoryOrFile the res directory or a jar file containing resources of the Android framework
      * @param languagesToLoad the set of ISO 639 language codes, or null to load all available languages
      * @param useCompiled9Patches whether to provide the compiled or non-compiled version of the framework 9-patches
+     * @param usePrecompiledTables whether to load a res directory from the precompiled tables beside it, when present
      * @return the created resource repository
      */
     fun create(
       resourceDirectoryOrFile: Path,
       languagesToLoad: Set<String>?,
-      useCompiled9Patches: Boolean
+      useCompiled9Patches: Boolean,
+      usePrecompiledTables: Boolean = true
     ): FrameworkResourceRepository {
       val languageGroups = if (languagesToLoad == null) null else getLanguageGroups(languagesToLoad)
 
-      val loader = Loader(resourceDirectoryOrFile, languageGroups)
-      val repository = FrameworkResourceRepository(loader, useCompiled9Patches)
+      val loader = Loader(resourceDirectoryOrFile, languageGroups, usePrecompiledTables)
+      val repository = FrameworkResourceRepository(loader, useCompiled9Patches, usePrecompiledTables)
 
       repository.load(null, loader, languageGroups, loader.loadedLanguageGroups)
       return repository
