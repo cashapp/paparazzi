@@ -112,12 +112,15 @@ internal open class AarSourceResourceRepository(
   private class Loader(
     resourceDirectoryOrFile: Path,
     resourceFilesAndFolders: Collection<PathString>?,
-    namespace: ResourceNamespace
+    namespace: ResourceNamespace,
+    private val includeIds: Boolean = true
   ) : RepositoryLoader<AarSourceResourceRepository>(resourceDirectoryOrFile, resourceFilesAndFolders, namespace) {
     private var rTxtIds: Set<String> = emptySet()
 
     @SuppressLint("NewApi")
     override fun loadIdsFromRTxt(): Boolean {
+      // Claiming the ids are loaded also stops them being parsed from layouts.
+      if (!includeIds) return true
       if (zipFile == null) {
         val rDotTxt = resourceDirectoryOrFile.resolveSibling(FN_RESOURCE_TEXT)
         if (Files.exists(rDotTxt)) {
@@ -262,25 +265,29 @@ internal open class AarSourceResourceRepository(
      * @param resourceFolderResources A null value indicates that all files and subdirectories in `resourceFolderRoot` should be loaded.
      * Otherwise files and subdirectories specified in `resourceFolderResources` are loaded.
      * @param libraryName the name of the library
+     * @param includeIds whether to include the library's id resources, which only one of several
+     * repositories loaded from the same library should
      * @return the created resource repository
      */
     fun create(
       resourceFolderRoot: PathString,
       resourceFolderResources: Collection<PathString>?,
-      libraryName: String
+      libraryName: String,
+      includeIds: Boolean = true
     ): AarSourceResourceRepository {
       val resDir = resourceFolderRoot.toPath()
       check(resDir != null)
-      return create(resDir, resourceFolderResources, ResourceNamespace.RES_AUTO, libraryName)
+      return create(resDir, resourceFolderResources, ResourceNamespace.RES_AUTO, libraryName, includeIds)
     }
 
     private fun create(
       resourceDirectoryOrFile: Path,
       resourceFilesAndFolders: Collection<PathString>?,
       namespace: ResourceNamespace,
-      libraryName: String
+      libraryName: String,
+      includeIds: Boolean = true
     ): AarSourceResourceRepository {
-      val loader = Loader(resourceDirectoryOrFile, resourceFilesAndFolders, namespace)
+      val loader = Loader(resourceDirectoryOrFile, resourceFilesAndFolders, namespace, includeIds)
       val repository = AarSourceResourceRepository(loader, libraryName)
 
       loader.loadRepositoryContents(repository)

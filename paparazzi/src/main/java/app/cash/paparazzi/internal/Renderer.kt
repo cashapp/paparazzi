@@ -21,9 +21,8 @@ import app.cash.paparazzi.Environment
 import app.cash.paparazzi.Flags
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.getFieldReflectively
-import app.cash.paparazzi.internal.resources.AarSourceResourceRepository
-import app.cash.paparazzi.internal.resources.AppResourceRepository
-import app.cash.paparazzi.internal.resources.FrameworkResourceRepository
+import app.cash.paparazzi.internal.resources.LocalizedResources
+import app.cash.paparazzi.internal.resources.ProjectResourceRepository
 import app.cash.paparazzi.setStaticValue
 import com.android.layoutlib.bridge.Bridge
 import com.android.layoutlib.bridge.android.RenderParamsFlags
@@ -32,11 +31,7 @@ import java.io.Closeable
 import java.io.File
 import java.nio.file.Paths
 import java.util.Locale
-import java.util.concurrent.Callable
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import kotlin.io.path.name
 
 /** View rendering. */
 internal class Renderer(
@@ -59,33 +54,17 @@ internal class Renderer(
     val loader = Executors.newFixedThreadPool(RESOURCE_LOADING_THREADS) { runnable ->
       Thread(runnable, "Paparazzi-Resources").apply { isDaemon = true }
     }
-    val (frameworkResources, projectResources) = try {
-      val frameworkResources = loader.submit(
-        Callable {
-          FrameworkResourceRepository.create(
-            resourceDirectoryOrFile = layoutlibResDir.toPath(),
-            languagesToLoad = emptySet(),
-            useCompiled9Patches = false
-          )
-        }
-      )
-      val libraryRepositories = environment.libraryResourceDirs.map { dir ->
-        loader.submit(
-          Callable {
-            val resourceDirPath = Paths.get(dir)
-            AarSourceResourceRepository.create(
-              resourceDirectoryOrFile = resourceDirPath,
-              libraryName = resourceDirPath.parent.fileName.name // segment before /res
-            )
-          }
+    val resources = try {
+      LocalizedResources.load(
+        frameworkResourceDirectory = layoutlibResDir.toPath(),
+        libraryResourceDirectories = environment.libraryResourceDirs.map { Paths.get(it) },
+        executor = loader
+      ) {
+        ProjectResourceRepository.create(
+          resourceDirectories = environment.localResourceDirs.map { File(it) },
+          moduleResourceDirectories = environment.moduleResourceDirs.map { File(it) }
         )
       }
-      val projectResources = AppResourceRepository.create(
-        localResourceDirectories = environment.localResourceDirs.map { File(it) },
-        moduleResourceDirectories = environment.moduleResourceDirs.map { File(it) },
-        libraryRepositories = libraryRepositories.map { it.await() }
-      )
-      frameworkResources.await() to projectResources
     } finally {
       loader.shutdownNow()
     }
@@ -93,8 +72,7 @@ internal class Renderer(
     sessionParamsBuilder = SessionParamsBuilder(
       layoutlibCallback = layoutlibCallback,
       logger = logger,
-      frameworkResources = frameworkResources,
-      projectResources = projectResources,
+      resources = resources,
       assetRepository = PaparazziAssetRepository(
         assetDirs = environment.allModuleAssetDirs + environment.libraryAssetDirs
       )
@@ -182,14 +160,6 @@ internal class Renderer(
       }
     }
   }
-
-  /** Rethrows a loading failure as itself, rather than wrapped in an [ExecutionException]. */
-  private fun <T> Future<T>.await(): T =
-    try {
-      get()
-    } catch (e: ExecutionException) {
-      throw e.cause ?: e
-    }
 
   private fun getNativeLibDir(): String {
     val osName = System.getProperty("os.name").lowercase(Locale.US)
