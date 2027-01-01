@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+* Load Android framework resources from layoutlib's precompiled resource tables instead of parsing about 11,000 resource files, taking roughly 0.4 to 1 second off the start of every test JVM
+
 ## [2.0.0-alpha06] - 2026-12-18
 
 This release moves to LayoutLib 17, which addresses the CVE in earlier layoutlib versions, and targets API 37.
