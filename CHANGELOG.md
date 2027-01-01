@@ -2,7 +2,17 @@
 
 ## [Unreleased]
 
+### New
+* Add a `Paparazzi#snapshot` overload that renders `@Composable` content as it looks `offsetMillis` after it was first shown. Compose animations, including ones started after a `delay`, now render at that point in their timeline (#627, #678):
+
+```kotlin
+paparazzi.snapshot(offsetMillis = 300L) {
+  MyAnimatedContent()
+}
+```
+
 ### Fixed
+* Compose content no longer stops receiving frames after an earlier snapshot or test leaves work queued.
 * Compose content that animates in as soon as it's shown, such as `AnimatedVisibility` or `AnimatedContent` with a `MutableTransitionState` whose target is already set, plays its enter animation again instead of starting at the end state. This regressed with Layoutlib 17.0.4.
 
 ## [2.0.0-alpha06] - 2026-12-18
