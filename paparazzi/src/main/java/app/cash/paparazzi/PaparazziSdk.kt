@@ -44,7 +44,11 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.cash.paparazzi.accessibility.AccessibilityElementCollector
+import app.cash.paparazzi.accessibility.AccessibilityFrame
+import app.cash.paparazzi.accessibility.AccessibilityHierarchyJsonSerializer
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
+import app.cash.paparazzi.accessibility.getWindowViews
 import app.cash.paparazzi.agent.InterceptorRegistrar
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
@@ -207,17 +211,26 @@ public class PaparazziSdk @JvmOverloads constructor(
   public fun <V : View> inflate(@LayoutRes layoutId: Int): V = layoutInflater.inflate(layoutId, null) as V
 
   public fun snapshot(composable: @Composable () -> Unit) {
-    val hostView = ComposeView(context).apply {
-      layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-    }
-    hostView.setContent(composable)
-
-    snapshot(hostView)
+    snapshot(createComposeView(composable))
   }
+
+  internal fun createComposeView(composable: @Composable () -> Unit): View =
+    ComposeView(context).apply {
+      layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+      setContent(composable)
+    }
 
   @JvmOverloads
   public fun snapshot(view: View, offsetMillis: Long = 0L) {
-    takeSnapshots(view, TimeUnit.MILLISECONDS.toNanos(offsetMillis), -1, 1)
+    snapshot(view, offsetMillis, null)
+  }
+
+  internal fun snapshot(view: View, offsetMillis: Long, artifactHandler: ArtifactFrameHandler?) {
+    val accessibilityHandler = artifactHandler?.takeIf {
+      System.getProperty(Flags.ACCESSIBILITY_HIERARCHY_ARTIFACTS_ENABLED).toBoolean() &&
+        renderExtensions.none { it is AccessibilityRenderExtension }
+    }
+    takeSnapshots(view, TimeUnit.MILLISECONDS.toNanos(offsetMillis), -1, 1, accessibilityHandler)
   }
 
   @JvmOverloads
@@ -275,7 +288,13 @@ public class PaparazziSdk @JvmOverloads constructor(
     AnimationHandler.sAnimatorHandler.set(null)
   }
 
-  private fun takeSnapshots(view: View, startNanos: Long, fps: Int, frameCount: Int) {
+  private fun takeSnapshots(
+    view: View,
+    startNanos: Long,
+    fps: Int,
+    frameCount: Int,
+    accessibilityHandler: ArtifactFrameHandler? = null
+  ) {
     val viewGroup = bridgeRenderSession.rootViews[0].viewObject as ViewGroup
     val modifiedView = renderExtensions.fold(view) { currentView, renderExtension ->
       val currentSessionRenderingMode = sessionParams.renderingMode
@@ -391,7 +410,12 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
           validateLayoutAccessibility(modifiedView, image)
         }
-        onNewFrame(scaleImage(frameImage(image)))
+        val snapshotImage = scaleImage(frameImage(image))
+        if (accessibilityHandler == null) {
+          onNewFrame(snapshotImage)
+        } else {
+          handleSnapshotWithAccessibilityArtifact(accessibilityHandler, viewGroup.rootView, image, snapshotImage)
+        }
       }
     } finally {
       if (hasLifecycleOwnerRuntime) {
@@ -416,6 +440,39 @@ public class PaparazziSdk @JvmOverloads constructor(
 
       Thread.setDefaultUncaughtExceptionHandler(previousUncaughtExceptionHandler)
     }
+  }
+
+  private fun handleSnapshotWithAccessibilityArtifact(
+    handler: ArtifactFrameHandler,
+    primaryRoot: View,
+    render: BufferedImage,
+    snapshot: BufferedImage
+  ) {
+    // Even if the pixels differ, verify the JSON so both diffs are available in one test run.
+    var imageMismatch: AssertionError? = null
+    try {
+      onNewFrame(snapshot)
+    } catch (mismatch: AssertionError) {
+      imageMismatch = mismatch
+    }
+
+    try {
+      val roots = primaryRoot.context.getWindowViews().filterNot { it === primaryRoot } + primaryRoot
+      val frame = AccessibilityFrame(
+        elements = AccessibilityElementCollector().collect(roots),
+        width = render.width,
+        height = render.height,
+        imageWidth = snapshot.width,
+        imageHeight = snapshot.height
+      )
+      val json = AccessibilityHierarchyJsonSerializer().toJson(frame)
+      handler.handleJsonArtifact(ACCESSIBILITY_HIERARCHY_ARTIFACT_NAME, json)
+    } catch (artifactFailure: Throwable) {
+      if (imageMismatch == null) throw artifactFailure
+      imageMismatch.addSuppressed(artifactFailure)
+    }
+
+    if (imageMismatch != null) throw imageMismatch
   }
 
   /**
@@ -675,6 +732,8 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   internal companion object {
+    private const val ACCESSIBILITY_HIERARCHY_ARTIFACT_NAME = "accessibility-hierarchy"
+
     /**
      * The vsync handed to `Choreographer#doFrame`, which has to keep advancing: since layoutlib
      * 17.0.1 `LayoutlibRenderer#getBuffer` acquires a new image per frame, and HWUI produces none
