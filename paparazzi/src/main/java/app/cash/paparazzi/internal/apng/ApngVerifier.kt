@@ -17,13 +17,12 @@ package app.cash.paparazzi.internal.apng
 
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.internal.ImageUtils
-import app.cash.paparazzi.internal.ImageUtils.resize
+import app.cash.paparazzi.internal.ImageUtils.resizeMaxBounds
 import app.cash.paparazzi.internal.hasSamePixels
 import okio.FileSystem
 import okio.Path
 import java.awt.image.BufferedImage
 import java.io.Closeable
-import kotlin.math.max
 import kotlin.math.min
 
 internal class ApngVerifier(
@@ -193,16 +192,6 @@ internal class ApngVerifier(
     return bufferedImage
   }
 
-  private fun resizeMaxBounds(
-    firstImage: BufferedImage,
-    secondImage: BufferedImage
-  ): Pair<BufferedImage, BufferedImage> {
-    val width = max(firstImage.width, secondImage.width)
-    val height = max(firstImage.height, secondImage.height)
-
-    return firstImage.updateSize(width, height) to secondImage.updateSize(width, height)
-  }
-
   private fun leastCommonMultiple(first: Int, second: Int): Int {
     return first / greatestCommonDenominator(first, second) * second
   }
@@ -210,13 +199,6 @@ internal class ApngVerifier(
   private tailrec fun greatestCommonDenominator(first: Int, second: Int): Int {
     return if (second == 0) first else greatestCommonDenominator(second, first % second)
   }
-
-  private fun BufferedImage.updateSize(targetWidth: Int, targetHeight: Int) =
-    if (width != targetWidth || height != targetHeight) {
-      resize(targetWidth, targetHeight)
-    } else {
-      this
-    }
 
   companion object {
     private const val BLANK_TEXT = "Intentionally left blank"

@@ -1,13 +1,20 @@
 package app.cash.paparazzi.internal
 
+import app.cash.paparazzi.internal.differs.DeltaE2000
+import app.cash.paparazzi.internal.differs.Flip
+import app.cash.paparazzi.internal.differs.Mssim
 import app.cash.paparazzi.internal.differs.OffByTwo
+import app.cash.paparazzi.internal.differs.PixelPerfect
+import app.cash.paparazzi.internal.differs.Sift
 import com.google.common.truth.Truth.assertThat
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.awt.image.BufferedImage
 import java.awt.image.BufferedImage.TYPE_INT_ARGB
 import java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE
+import java.io.File
 
 class ImageVerificationTest {
   @get:Rule
@@ -25,6 +32,32 @@ class ImageVerificationTest {
     actual.setRGB(1, 1, 0xFF123457.toInt())
     assertThat(expected.hasSamePixels(actual)).isFalse()
     ImageUtils.assertImageSimilar("golden.png", expected, actual, 0.0, tempDir.root, OffByTwo)
+  }
+
+  @Test
+  fun `every differ reports a size mismatch`() {
+    val golden = BufferedImage(20, 10, TYPE_INT_ARGB)
+    val image = BufferedImage(10, 20, TYPE_INT_ARGB)
+    for (differ in listOf(OffByTwo, PixelPerfect, Mssim, Sift, Flip, DeltaE2000)) {
+      val failureDir = tempDir.newFolder()
+      val error = assertThrows(AssertionError::class.java) {
+        ImageUtils.assertImageSimilar("golden.png", golden, image, 100.0, failureDir, differ)
+      }
+      assertThat(error).hasMessageThat().contains("Widths differ too much for golden.png: 20x10 vs 10x20")
+      assertThat(File(failureDir, "delta-golden.png").exists()).isTrue()
+    }
+  }
+
+  @Test
+  fun `sift reports a size mismatch for short images`() {
+    val short = BufferedImage(100, 3, TYPE_INT_ARGB)
+    val tall = BufferedImage(100, 5, TYPE_INT_ARGB)
+    for ((golden, image) in listOf(short to tall, tall to short)) {
+      val error = assertThrows(AssertionError::class.java) {
+        ImageUtils.assertImageSimilar("golden.png", golden, image, 100.0, tempDir.newFolder(), Sift)
+      }
+      assertThat(error).hasMessageThat().contains("Heights differ too much for golden.png")
+    }
   }
 
   @Test

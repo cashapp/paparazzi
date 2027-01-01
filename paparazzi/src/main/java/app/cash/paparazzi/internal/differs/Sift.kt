@@ -2,6 +2,7 @@ package app.cash.paparazzi.internal.differs
 
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.Differ.DiffResult
+import app.cash.paparazzi.internal.ImageUtils.resizeMaxBounds
 import java.awt.Color
 import java.awt.Graphics2D
 import java.awt.image.BufferedImage
@@ -13,7 +14,7 @@ import kotlin.math.pow
 
 internal object Sift : Differ {
   override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult {
-    require(expected.width == actual.width && expected.height == actual.height)
+    val (expected, actual) = resizeMaxBounds(expected, actual)
 
     val width = expected.width
     val height = expected.height
@@ -119,6 +120,7 @@ internal object Sift : Differ {
       val octaveScales = mutableListOf<Array<DoubleArray>>()
       val k = 2.0.pow(1.0 / scalesPerOctave)
       val baseImage = if (octave == 0) image else downsample(pyramid[octave - 1][scalesPerOctave])
+      if (baseImage.isEmpty() || baseImage[0].isEmpty()) break
       for (i in 0..(scalesPerOctave + 2)) {
         val sigma = baseSigma * k.pow(i)
         octaveScales.add(gaussianBlur(baseImage, sigma))

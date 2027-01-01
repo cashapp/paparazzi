@@ -286,6 +286,20 @@ internal object ImageUtils {
     }
   }
 
+  fun resizeMaxBounds(firstImage: BufferedImage, secondImage: BufferedImage): Pair<BufferedImage, BufferedImage> {
+    val width = max(firstImage.width, secondImage.width)
+    val height = max(firstImage.height, secondImage.height)
+
+    return firstImage.updateSize(width, height) to secondImage.updateSize(width, height)
+  }
+
+  private fun BufferedImage.updateSize(targetWidth: Int, targetHeight: Int) =
+    if (width != targetWidth || height != targetHeight) {
+      resize(targetWidth, targetHeight)
+    } else {
+      this
+    }
+
   fun getThumbnailScale(image: BufferedImage): Double {
     val maxDimension = max(image.width, image.height)
     return THUMBNAIL_SIZE / maxDimension.toDouble()
