@@ -17,6 +17,7 @@
 package app.cash.paparazzi.internal
 
 import app.cash.paparazzi.Differ
+import app.cash.paparazzi.Differ.DiffResult
 import app.cash.paparazzi.Differ.DiffResult.Different
 import app.cash.paparazzi.Differ.DiffResult.Identical
 import app.cash.paparazzi.Differ.DiffResult.Similar
@@ -34,6 +35,7 @@ import java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR
 import java.awt.RenderingHints.VALUE_RENDER_QUALITY
 import java.awt.image.BufferedImage
 import java.awt.image.BufferedImage.TYPE_INT_ARGB
+import java.awt.image.BufferedImage.TYPE_INT_RGB
 import java.io.File
 import java.io.File.separatorChar
 import java.io.IOException
@@ -41,6 +43,7 @@ import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /**
  * Utilities related to image processing.
@@ -276,6 +279,44 @@ internal object ImageUtils {
     }
 
     return if (right > left) Rectangle(left, top, right - left, bottom - top) else null
+  }
+
+  /**
+   * Scores the area that both images share as [compare] does at equal sizes, and counts every pixel that only one image
+   * has as different.
+   */
+  fun compareAnySize(
+    expected: BufferedImage,
+    actual: BufferedImage,
+    compare: (BufferedImage, BufferedImage) -> DiffResult
+  ): DiffResult {
+    if (expected.width == actual.width && expected.height == actual.height) return compare(expected, actual)
+
+    val sharedWidth = min(expected.width, actual.width)
+    val sharedHeight = min(expected.height, actual.height)
+    val sharedExpected = expected.getSubimage(0, 0, sharedWidth, sharedHeight)
+    val sharedActual = actual.getSubimage(0, 0, sharedWidth, sharedHeight)
+    val (sharedDelta, sharedPercent) = when (val shared = compare(sharedExpected, sharedActual)) {
+      is Identical -> shared.delta to 0f
+      is Similar -> shared.delta to 0f
+      // Sift reports 100% for images without keypoints, even when their pixels are the same.
+      is Different -> shared.delta to if (sharedExpected.hasSamePixels(sharedActual)) 0f else shared.percentDifference
+    }
+
+    val delta = BufferedImage(max(expected.width, actual.width), max(expected.height, actual.height), TYPE_INT_RGB)
+    val g = delta.createGraphics()
+    g.color = Color.WHITE
+    g.fillRect(0, 0, expected.width, expected.height)
+    g.fillRect(0, 0, actual.width, actual.height)
+    g.drawImage(sharedDelta, 0, 0, null)
+    g.dispose()
+
+    val sharedPixels = sharedWidth * sharedHeight
+    val unmatchedPixels = expected.width * expected.height + actual.width * actual.height - 2 * sharedPixels
+    // The shared percentage is already rounded. Adding whole pixels keeps that error out of the sum.
+    val differentPixels = (sharedPercent.toDouble() * sharedPixels / 100).roundToLong() + unmatchedPixels
+    val percentDifference = (differentPixels * 100.0 / (delta.width * delta.height)).toFloat()
+    return Different(delta, percentDifference, differentPixels)
   }
 
   fun BufferedImage.resize(targetWidth: Int, targetHeight: Int): BufferedImage {

@@ -3,6 +3,7 @@ package app.cash.paparazzi.internal.differs
 import androidx.compose.ui.util.fastCoerceAtLeast
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.Differ.DiffResult
+import app.cash.paparazzi.internal.ImageUtils.compareAnySize
 import java.awt.Color
 import java.awt.image.BufferedImage
 import kotlin.math.exp
@@ -10,9 +11,10 @@ import kotlin.math.min
 import kotlin.math.pow
 
 internal object Mssim : Differ {
-  override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult {
-    require(expected.width == actual.width && expected.height == actual.height)
+  override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult =
+    compareAnySize(expected, actual, ::compareSameSize)
 
+  private fun compareSameSize(expected: BufferedImage, actual: BufferedImage): DiffResult {
     val width = expected.width
     val height = expected.height
     val windowSize = 11.coerceAtMost(min(width, height))
