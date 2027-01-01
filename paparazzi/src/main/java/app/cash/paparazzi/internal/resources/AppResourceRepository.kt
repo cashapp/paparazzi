@@ -27,12 +27,12 @@ internal class AppResourceRepository private constructor(
       localResourceDirectories: List<File>,
       moduleResourceDirectories: List<File>,
       libraryRepositories: Collection<AarSourceResourceRepository>
-    ): AppResourceRepository {
-      return AppResourceRepository(
-        displayName = "",
-        listOf(ProjectResourceRepository.create(localResourceDirectories, moduleResourceDirectories)),
-        libraryRepositories
-      )
-    }
+    ): AppResourceRepository =
+      create(ProjectResourceRepository.create(localResourceDirectories, moduleResourceDirectories), libraryRepositories)
+
+    fun create(
+      projectResources: ProjectResourceRepository,
+      libraryRepositories: Collection<AarSourceResourceRepository>
+    ): AppResourceRepository = AppResourceRepository(displayName = "", listOf(projectResources), libraryRepositories)
   }
 }

@@ -5,6 +5,8 @@
 ### Fixed
 * Load Android framework resources from layoutlib's precompiled resource tables instead of parsing about 11,000 resource files, taking roughly 0.4 to 1 second off the start of every test JVM
 * Load framework and library resources in parallel when a test JVM starts
+* Load library translations only for the languages that tests render in
+* Translate Android framework strings, such as a dialog's "Cancel", for the device's locale; they were always English
 
 ## [2.0.0-alpha06] - 2026-12-18
 

@@ -18,6 +18,7 @@ package app.cash.paparazzi.internal
 
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.internal.parsers.LayoutPullParser
+import app.cash.paparazzi.internal.resources.LocalizedResources
 import app.cash.paparazzi.internal.resources.pseudolocalizeIfNeeded
 import com.android.SdkConstants
 import com.android.ide.common.rendering.api.AssetRepository
@@ -26,7 +27,6 @@ import com.android.ide.common.rendering.api.ResourceReference
 import com.android.ide.common.rendering.api.SessionParams
 import com.android.ide.common.rendering.api.SessionParams.Key
 import com.android.ide.common.rendering.api.SessionParams.RenderingMode
-import com.android.ide.common.resources.ResourceRepository
 import com.android.ide.common.resources.ResourceResolver
 import com.android.ide.common.resources.ResourceValueMap
 import com.android.ide.common.resources.getConfiguredResources
@@ -38,9 +38,8 @@ import com.android.resources.ResourceType
 internal data class SessionParamsBuilder(
   private val layoutlibCallback: PaparazziCallback,
   private val logger: PaparazziLogger,
-  private val frameworkResources: ResourceRepository,
+  private val resources: LocalizedResources,
   private val assetRepository: AssetRepository,
-  private val projectResources: ResourceRepository,
   private val deviceConfig: DeviceConfig = DeviceConfig.NEXUS_5,
   private val renderingMode: RenderingMode = RenderingMode.NORMAL,
   private val targetSdk: Int = 22,
@@ -72,6 +71,9 @@ internal data class SessionParamsBuilder(
     require(themeName != null)
 
     val folderConfiguration = deviceConfig.folderConfiguration
+    val language = folderConfiguration.localeQualifier?.language
+    val frameworkResources = resources.framework(language)
+    val projectResources = resources.project(language)
     val resourceResolver = ResourceResolver.create(
       mapOf<ResourceNamespace, Map<ResourceType, ResourceValueMap>>(
         ResourceNamespace.ANDROID to
