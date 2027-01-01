@@ -17,7 +17,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import org.junit.Rule
 import org.junit.Test
 
@@ -28,9 +27,8 @@ import org.junit.Test
 class AccessibilityDialogTest {
   @get:Rule
   val paparazzi = Paparazzi(
-    deviceConfig = DeviceConfig.PIXEL_5,
-    renderExtensions = setOf(AccessibilityRenderExtension())
-  )
+    deviceConfig = DeviceConfig.PIXEL_5
+  ).withAccessibilitySnapshots()
 
   @Test
   fun unsavedChangesDialog() {

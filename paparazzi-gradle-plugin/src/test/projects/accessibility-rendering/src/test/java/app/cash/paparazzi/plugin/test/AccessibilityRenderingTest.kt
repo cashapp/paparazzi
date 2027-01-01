@@ -65,7 +65,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import org.junit.Rule
 import org.junit.Test
@@ -75,9 +74,8 @@ class AccessibilityRenderingTest {
   @get:Rule
   val paparazzi = Paparazzi(
     theme = "Theme.AppCompat.Light.NoActionBar",
-    deviceConfig = DeviceConfig.PIXEL,
-    renderExtensions = setOf(AccessibilityRenderExtension())
-  )
+    deviceConfig = DeviceConfig.PIXEL
+  ).withAccessibilitySnapshots()
 
   @Test
   fun `mixed compose usage`() {
@@ -306,7 +304,7 @@ class AccessibilityRenderingTest {
     paparazzi.unsafeUpdateConfig(renderingMode = RenderingMode.SHRINK)
     paparazzi.snapshot {
       Column(Modifier.background(Color.LightGray)) {
-        Text("SHRINK and AccessibilityRenderExtension are not supported together")
+        Text("SHRINK and accessibility snapshots are not supported together")
       }
     }
   }

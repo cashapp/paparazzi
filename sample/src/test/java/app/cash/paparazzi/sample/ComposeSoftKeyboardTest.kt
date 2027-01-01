@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import com.google.testing.junit.testparameterinjector.TestParameter
 import com.google.testing.junit.testparameterinjector.TestParameterInjector
@@ -35,9 +34,8 @@ class ComposeSoftKeyboardTest(@TestParameter mode: Mode) {
   @get:Rule
   val paparazzi = Paparazzi(
     deviceConfig = DeviceConfig.PIXEL_5,
-    renderingMode = if (mode == Mode.SHRINK) RenderingMode.SHRINK else RenderingMode.NORMAL,
-    renderExtensions = if (mode == Mode.ACCESSIBILITY) setOf(AccessibilityRenderExtension()) else emptySet()
-  )
+    renderingMode = if (mode == Mode.SHRINK) RenderingMode.SHRINK else RenderingMode.NORMAL
+  ).apply { if (mode == Mode.ACCESSIBILITY) withAccessibilitySnapshots() }
 
   @Test
   fun focusedTextFieldWithBottomAction() {

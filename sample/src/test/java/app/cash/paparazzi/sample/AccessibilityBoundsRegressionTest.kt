@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import org.junit.Rule
 import org.junit.Test
@@ -36,9 +35,8 @@ import org.junit.Test
 class AccessibilityBoundsRegressionTest {
   @get:Rule
   val paparazzi = Paparazzi(
-    deviceConfig = DeviceConfig.NEXUS_5.copy(screenWidth = 900, screenHeight = 1200),
-    renderExtensions = setOf(AccessibilityRenderExtension())
-  )
+    deviceConfig = DeviceConfig.NEXUS_5.copy(screenWidth = 900, screenHeight = 1200)
+  ).withAccessibilitySnapshots()
 
   @Test
   fun windowSizeExcludesLegend() {

@@ -24,9 +24,8 @@ class AccessibilityRenderExtensionTest {
   @get:Rule
   val paparazzi = Paparazzi(
     deviceConfig = DeviceConfig.NEXUS_5,
-    snapshotHandler = SnapshotVerifier(maxPercentDifference = 0.01, differ = OffByTwo),
-    renderExtensions = setOf(AccessibilityRenderExtension())
-  )
+    snapshotHandler = SnapshotVerifier(maxPercentDifference = 0.01, differ = OffByTwo)
+  ).withAccessibilitySnapshots()
 
   @Test
   fun `verify baseline`() {

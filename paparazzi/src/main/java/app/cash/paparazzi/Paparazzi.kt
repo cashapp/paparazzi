@@ -43,10 +43,17 @@ public class Paparazzi @JvmOverloads constructor(
   private val useDeviceResolution: Boolean = false
 ) : TestRule {
   private var validateAccessibility = false
+  private var accessibilitySnapshots = false
+
+  /** Include accessibility highlights and a legend in the output of each snapshot. */
+  public fun withAccessibilitySnapshots(): Paparazzi =
+    apply {
+      accessibilitySnapshots = true
+    }
 
   @Deprecated(
     "validateAccessibility is deprecated. " +
-      "Use the AccessibilityRenderExtension for accessibility testing instead."
+      "Use withAccessibilitySnapshots() for accessibility testing instead."
   )
   public constructor(
     environment: Environment = detectEnvironment(),
@@ -121,6 +128,7 @@ public class Paparazzi @JvmOverloads constructor(
       onNewFrame = { frameHandler.handle(it) },
       useDeviceResolution = useDeviceResolution
     )
+    if (accessibilitySnapshots) sdk.withAccessibilitySnapshots()
     sdk.setup()
     this.testName = testName
     sdk.prepare()

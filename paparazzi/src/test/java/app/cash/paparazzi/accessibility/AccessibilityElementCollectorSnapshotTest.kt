@@ -1,7 +1,6 @@
 package app.cash.paparazzi.accessibility
 
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewTreeObserver.OnPreDrawListener
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -10,7 +9,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.cash.paparazzi.Paparazzi
-import app.cash.paparazzi.RenderExtension
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -20,14 +18,20 @@ import java.util.logging.Logger
 
 class AccessibilityElementCollectorSnapshotTest {
   private var collectedElements: List<AccessibilityElement> = emptyList()
-  private val collectingRenderExtension = CollectingAccessibilityRenderExtension { elements ->
-    collectedElements = elements
-  }
 
   @get:Rule
-  val paparazzi = Paparazzi(
-    renderExtensions = setOf(collectingRenderExtension)
-  )
+  val paparazzi = Paparazzi()
+
+  private fun collectDuringSnapshot(view: View) {
+    view.viewTreeObserver.addOnPreDrawListener(object : OnPreDrawListener {
+      override fun onPreDraw(): Boolean {
+        view.viewTreeObserver.removeOnPreDrawListener(this)
+        collectedElements = AccessibilityElementCollector().collect(listOf(view))
+        return true
+      }
+    })
+    paparazzi.snapshot(view)
+  }
 
   @Test
   fun `collection preserves window order and identical elements across roots`() {
@@ -50,7 +54,7 @@ class AccessibilityElementCollectorSnapshotTest {
       setOnClickListener {}
     }
 
-    paparazzi.snapshot(view)
+    collectDuringSnapshot(view)
 
     val element = collectedElements.single { it.semantics.labels == listOf("Pay") }
     assertThat(element.semantics.className).isEqualTo("android.widget.TextView")
@@ -72,7 +76,7 @@ class AccessibilityElementCollectorSnapshotTest {
       }
     }
 
-    paparazzi.snapshot(view)
+    collectDuringSnapshot(view)
 
     val element = collectedElements.single { it.semantics.labels == listOf("Pay") }
     assertThat(element.semantics.onClick).isEqualTo(AccessibilitySemantics.Action("Pay securely"))
@@ -107,7 +111,7 @@ class AccessibilityElementCollectorSnapshotTest {
       addView(secondTextView)
     }
 
-    paparazzi.snapshot(view)
+    collectDuringSnapshot(view)
 
     val orderedElements = collectedElements
       .filter { it.semantics.labels?.singleOrNull() in setOf("First", "Second", "Third") }
@@ -149,7 +153,7 @@ class AccessibilityElementCollectorSnapshotTest {
       }
     }
 
-    paparazzi.snapshot(view)
+    collectDuringSnapshot(view)
 
     val labels = collectedElements.map { it.legendText }
     assertThat(labels).contains("Visible child")
@@ -182,7 +186,7 @@ class AccessibilityElementCollectorSnapshotTest {
     val logger = Logger.getLogger(Paparazzi::class.java.name)
     logger.addHandler(handler)
     try {
-      paparazzi.snapshot(view)
+      collectDuringSnapshot(view)
     } finally {
       logger.removeHandler(handler)
     }
@@ -190,27 +194,4 @@ class AccessibilityElementCollectorSnapshotTest {
     assertThat(collectedElements.single { it.semantics.labels == listOf("Item") }.semantics.inList).isTrue()
     assertThat(frameworkLogs.filter { "its own child" in it }).isEmpty()
   }
-}
-
-private class CollectingAccessibilityRenderExtension(
-  private val onElementsCollected: (List<AccessibilityElement>) -> Unit
-) : RenderExtension {
-  private val collector = AccessibilityElementCollector()
-
-  override fun renderView(contentView: View): View =
-    FrameLayout(contentView.context).apply {
-      layoutParams = ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.MATCH_PARENT
-      )
-      addView(contentView)
-
-      viewTreeObserver.addOnPreDrawListener(object : OnPreDrawListener {
-        override fun onPreDraw(): Boolean {
-          viewTreeObserver.removeOnPreDrawListener(this)
-          onElementsCollected(collector.collect(listOf(this@apply)))
-          return true
-        }
-      })
-    }
 }

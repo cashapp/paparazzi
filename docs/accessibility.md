@@ -1,18 +1,16 @@
 Accessibility Snapshots
 ========
 
-The `AccessibilityRenderExtension` allows accessibility properties to be visually checked alongside a snapshot of the UI under test. Like regular Paparazzi tests, tests using the `AccessibilityRenderExtension` provide a way to compare changes that update accessibility handling to "golden snapshots" that have been recorded previously. This can help catch regressions to accessibility support. The `AccessibilityRenderExtension` does **not** inform developers whether or not the accessibility properties and their content are appropriate for the specific use case of your UI. That is up to the developer writing the test to understand within the context of the UI under test (see below for some tips on how to verify this).
+Accessibility snapshots show the UI, highlighted element bounds and a legend in a single golden image. Review the labels and order in the context of the UI. A passing snapshot only confirms that the image matches its golden.
 
 Set Up
 -------
 
-To create an accessibility snapshot test, add the `AccessibilityRenderExtension` to the `renderExtensions` set in your Paparazzi configuration:
+Enable accessibility snapshots on your Paparazzi rule or SDK instance.
 
 ```kotlin
 @get:Rule
-val paparazzi = Paparazzi(
-  renderExtensions = setOf(AccessibilityRenderExtension()),
-)
+val paparazzi = Paparazzi().withAccessibilitySnapshots()
 ```
 
 Recording and verifying accessibility snapshot tests works identically to regular Paparazzi tests — use `./gradlew recordPaparazzi` and `./gradlew verifyPaparazzi`.
@@ -45,8 +43,10 @@ fun mixedTest() {
 
 ### Limitations
 
-- **`RenderingMode.SHRINK` is not supported.** Using `AccessibilityRenderExtension` with `RenderingMode.SHRINK` throws an `IllegalStateException`. See [#1350](https://github.com/cashapp/paparazzi/issues/1350) for context.
-- **`validateAccessibility` is deprecated.** The older `validateAccessibility: Boolean` parameter on `Paparazzi` used Android's `LayoutValidator` for contrast checking. It has been replaced by `AccessibilityRenderExtension` and cannot be used simultaneously with render extensions.
+- **Overlapping windows.** The compositor dims background highlights using the window’s dim color and amount. It treats smaller dimming windows as opaque rectangles, so transparent insets and rounded corners can hide part of a highlight. Scrims drawn by the app itself do not expose their opacity through window metadata.
+- **Legend text.** This prototype uses Roboto without fallback fonts. Complex scripts, emoji and line breaks can differ from Android.
+- **`RenderingMode.SHRINK` is not supported.** Using accessibility snapshots with `RenderingMode.SHRINK` throws an `IllegalStateException`. See [#1350](https://github.com/cashapp/paparazzi/issues/1350) for context.
+- **`validateAccessibility` is deprecated.** The older `validateAccessibility: Boolean` parameter on `Paparazzi` used Android's `LayoutValidator` for contrast checking. It cannot be used simultaneously with render extensions.
 
 Interpreting Snapshots
 -------
@@ -253,7 +253,7 @@ Indicates a text field that accepts user input. Renders as `<editable>`.
 Element Visibility & Filtering
 -------
 
-The extension automatically filters out elements that should not appear in the legend:
+Paparazzi automatically filters out elements that should not appear in the legend:
 
 - **`View.GONE` / `View.INVISIBLE`**: Hidden views and their children are excluded.
 - **`invisibleToUser()` semantics**: Compose nodes marked with `Modifier.semantics { invisibleToUser() }` are excluded.
@@ -319,12 +319,12 @@ val third = TextView(context).apply {
 }
 ```
 
-**Cycle detection**: If traversal constraints form a cycle (e.g., A → B → C → A), the extension detects it and falls back to layout order.
+**Cycle detection**: If traversal constraints form a cycle (e.g., A → B → C → A), Paparazzi detects it and falls back to layout order.
 
 Multi-Window Support
 -------
 
-The extension handles UI that renders in separate windows. Any window displayed via `WindowManager` is supported, including:
+Paparazzi collects elements from visible windows in the render session, including
 
 - **`DropdownMenu`** (Material3)
 - **`ModalBottomSheet`** (Material3)

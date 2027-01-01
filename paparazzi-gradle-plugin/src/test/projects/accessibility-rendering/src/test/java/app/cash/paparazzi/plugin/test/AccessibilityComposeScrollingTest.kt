@@ -12,7 +12,6 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.Snapshot
 import app.cash.paparazzi.SnapshotHandler
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,7 +29,6 @@ class AccessibilityComposeScrollingTest {
   val paparazzi = Paparazzi(
     theme = "Theme.AppCompat.Light.NoActionBar",
     deviceConfig = DeviceConfig.PIXEL,
-    renderExtensions = setOf(AccessibilityRenderExtension()),
     snapshotHandler = object : SnapshotHandler {
       override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int): SnapshotHandler.FrameHandler =
         object : SnapshotHandler.FrameHandler {
@@ -48,7 +46,7 @@ class AccessibilityComposeScrollingTest {
 
       override fun close() = Unit
     }
-  )
+  ).withAccessibilitySnapshots()
 
   @Test
   fun repeatedCapturesReachTheEndOfWrappingText() =
