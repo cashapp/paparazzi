@@ -23,6 +23,7 @@ import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import kotlin.io.path.invariantSeparatorsPathString
 
 class FrameworkResourceRepositoryTest {
   @get:Rule
@@ -75,7 +76,7 @@ class FrameworkResourceRepositoryTest {
     checkLanguages(repository, setOf("fr"))
     checkContents(repository)
     assertThat(repository.getResourceUrl("drawable-hdpi/ic_info.png"))
-      .isEqualTo("${root.resolve("res")}/drawable-hdpi/ic_info.png")
+      .isEqualTo("${root.resolve("res").invariantSeparatorsPathString}/drawable-hdpi/ic_info.png")
   }
 
   @Test
@@ -114,7 +115,7 @@ class FrameworkResourceRepositoryTest {
     )
 
     val resourceUrl = repository.getResourceUrl("drawable-hdpi/textfield_search_activated_mtrl_alpha.9.png")
-    assertThat(resourceUrl).isEqualTo("$resourceDirectory/drawable-hdpi/textfield_search_activated_mtrl_alpha.compiled.9.png")
+    assertThat(resourceUrl).isEqualTo("${resourceDirectory.invariantSeparatorsPathString}/drawable-hdpi/textfield_search_activated_mtrl_alpha.compiled.9.png")
   }
 
   @Test
@@ -127,7 +128,7 @@ class FrameworkResourceRepositoryTest {
     )
 
     val resourceUrl = repository.getResourceUrl("drawable-hdpi/textfield_search_activated_mtrl_alpha.9.png")
-    assertThat(resourceUrl).isEqualTo("$resourceDirectory/drawable-hdpi/textfield_search_activated_mtrl_alpha.9.png")
+    assertThat(resourceUrl).isEqualTo("${resourceDirectory.invariantSeparatorsPathString}/drawable-hdpi/textfield_search_activated_mtrl_alpha.9.png")
   }
 
   /**
