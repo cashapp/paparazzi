@@ -89,16 +89,18 @@ public class SnapshotVerifier @JvmOverloads constructor(
         )
       }
 
-      override fun handleJsonArtifact(name: String, content: String) {
+      override fun handleJsonArtifact(name: String, content: String, failureImage: (() -> BufferedImage)?) {
         val goldenFile = snapshot.jsonArtifactFile(rootDirectory, name)
         val expectedContent = if (goldenFile.exists()) goldenFile.readText() else null
         val artifactDir = File(failureDir, "artifacts/$name")
         val actualFile = File(artifactDir, "actual/${goldenFile.name}")
         val diffFile = File(artifactDir, "diff/${goldenFile.nameWithoutExtension}.txt")
+        val imageFile = File(failureDir, "accessibility-${expected.name}")
 
         if (expectedContent != null && jsonMatches(expectedContent, content)) {
           actualFile.delete()
           diffFile.delete()
+          imageFile.delete()
           return
         }
 
@@ -123,7 +125,17 @@ public class SnapshotVerifier @JvmOverloads constructor(
             appendLine(content)
           }
         )
-        throw AssertionError("$failure Expected ${goldenFile.path}. See ${actualFile.path} and ${diffFile.path}.")
+        val error = AssertionError("$failure Expected ${goldenFile.path}. See ${actualFile.path} and ${diffFile.path}.")
+        if (failureImage != null && System.getProperty("paparazzi.reportType") == "native") {
+          try {
+            val image = failureImage()
+            check(ImageIO.write(image, "png", imageFile)) { "No PNG writer available for $imageFile" }
+          } catch (imageFailure: Throwable) {
+            imageFile.delete()
+            error.addSuppressed(imageFailure)
+          }
+        }
+        throw error
       }
 
       override fun close() {

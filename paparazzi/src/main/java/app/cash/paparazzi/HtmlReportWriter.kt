@@ -106,7 +106,7 @@ public class HtmlReportWriter @JvmOverloads constructor(
         hashes += hash(image)
       }
 
-      override fun handleJsonArtifact(name: String, content: String) {
+      override fun handleJsonArtifact(name: String, content: String, failureImage: (() -> BufferedImage)?) {
         snapshot.jsonArtifactFile(rootDirectory, name).writeArtifactText(content)
         if (isRecording) {
           snapshot.jsonArtifactFile(snapshotRootDirectory, name).writeArtifactText(content)

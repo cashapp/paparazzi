@@ -224,7 +224,7 @@ private class CapturingHandler : SnapshotHandler {
         imageFailure?.let { throw it }
       }
 
-      override fun handleJsonArtifact(name: String, content: String) {
+      override fun handleJsonArtifact(name: String, content: String, failureImage: (() -> BufferedImage)?) {
         artifactFailure?.let { throw it }
         assertThat(name).isEqualTo("accessibility-hierarchy")
         val hierarchy = Moshi.Builder().build().adapter(Map::class.java).fromJson(content)!!

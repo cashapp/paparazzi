@@ -26,13 +26,11 @@ import java.io.File
 /**
  * Wraps the [EngineExecutionListener] passed in by JUnit Platform.
  *
- * On `executionFinished` for leaf test descriptors, scans Paparazzi's failure
- * directory for any diff images produced during the test method and emits each
- * one as a [FileEntry] attachment on that test descriptor. Diff files are
- * discovered by filesystem convention: Paparazzi writes them to
- * `paparazzi.failures.dir` with names of the form
- * `delta-<packageName>_<simpleClassName>_<methodName>[_<label>].png`. The class comes from the
- * descriptor's [MethodSource], the method name from [methodNameOf].
+ * On `executionFinished` for leaf tests, publishes pixel diffs and, for failed tests,
+ * accessibility diagnostics as [FileEntry] attachments. Paparazzi writes these PNGs to
+ * `paparazzi.failures.dir` with a `delta-` or `accessibility-` prefix followed by
+ * `<packageName>_<simpleClassName>_<methodName>[_<label>].png`. The class comes from
+ * the descriptor's [MethodSource], the method name from [methodNameOf].
  *
  * All other events are forwarded to the delegate unchanged.
  */
@@ -57,7 +55,7 @@ internal class PaparazziExecutionListener(
     // Emit attachments before forwarding the finished event, because Gradle's binary result
     // store ties published events to whichever test is still current.
     if (testDescriptor.isTest) {
-      emitDiffAttachments(testDescriptor)
+      emitAttachments(testDescriptor, testExecutionResult)
     }
     delegate.executionFinished(testDescriptor, testExecutionResult)
   }
@@ -70,7 +68,7 @@ internal class PaparazziExecutionListener(
     delegate.fileEntryPublished(testDescriptor, file)
   }
 
-  private fun emitDiffAttachments(testDescriptor: TestDescriptor) {
+  private fun emitAttachments(testDescriptor: TestDescriptor, result: TestExecutionResult) {
     val failureDirPath = System.getProperty(SYSTEM_PROPERTY_FAILURES_DIR) ?: return
     val failureDir = File(failureDirPath)
     if (!failureDir.isDirectory) return
@@ -80,12 +78,17 @@ internal class PaparazziExecutionListener(
     val simpleClassName = source.className.substringAfterLast('.')
     val methodName = methodNameOf(testDescriptor, source).replace(WHITESPACE, "_")
 
-    val prefix = "delta-${packageName}_${simpleClassName}_$methodName"
+    val testName = "${packageName}_${simpleClassName}_$methodName"
+    val prefixes = buildList {
+      add("delta-$testName")
+      if (result.status == TestExecutionResult.Status.FAILED) add("accessibility-$testName")
+    }
 
     failureDir.listFiles()
       ?.filter { file ->
         val name = file.name
-        if (!name.startsWith(prefix) || !name.endsWith(".png")) return@filter false
+        val prefix = prefixes.firstOrNull { name.startsWith(it) } ?: return@filter false
+        if (!name.endsWith(".png") || !file.isFile) return@filter false
         // '.' when unlabelled, '_' before a label; a '_' inside the method name over-matches.
         val boundary = name.getOrNull(prefix.length)
         boundary == '.' || boundary == '_'

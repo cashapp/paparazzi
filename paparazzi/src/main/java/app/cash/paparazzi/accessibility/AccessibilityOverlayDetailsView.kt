@@ -28,9 +28,14 @@ import androidx.core.graphics.withTranslation
 import app.cash.paparazzi.accessibility.RenderSettings.DEFAULT_TEXT_COLOR
 import app.cash.paparazzi.accessibility.RenderSettings.toColorInt
 import java.lang.Float.max
+import kotlin.math.ceil
 
-internal class AccessibilityOverlayDetailsView(context: Context) : FrameLayout(context) {
-  private val accessibilityElements = mutableSetOf<AccessibilityElement>()
+internal class AccessibilityOverlayDetailsView(
+  context: Context,
+  preserveDuplicates: Boolean = false
+) : FrameLayout(context) {
+  private val accessibilityElements: MutableCollection<AccessibilityElement> =
+    if (preserveDuplicates) mutableListOf() else mutableSetOf()
   private val paint = Paint().apply {
     isAntiAlias = true
     style = Paint.Style.FILL
@@ -60,16 +65,17 @@ internal class AccessibilityOverlayDetailsView(context: Context) : FrameLayout(c
 
   override fun draw(canvas: Canvas) {
     super.draw(canvas)
+    layoutRows(width, canvas)
+  }
 
+  fun contentHeightForWidth(width: Int): Int = ceil(layoutRows(width, null)).toInt()
+
+  private fun layoutRows(width: Int, canvas: Canvas?): Float {
     var lastYCoord = innerMargin
     val textPaint = TextPaint(textPaint)
 
     accessibilityElements.forEach {
-      paint.color = it.color.toColorInt()
       val badge = RectF(margin, lastYCoord, margin + rectSize, lastYCoord + rectSize)
-      canvas.drawRoundRect(badge, cornerRadius, cornerRadius, paint)
-      canvas.save()
-
       val text = it.legendText
       val textX = badge.right + innerMargin
       val textY = badge.top
@@ -79,12 +85,17 @@ internal class AccessibilityOverlayDetailsView(context: Context) : FrameLayout(c
         .obtain(text, 0, text.length, textPaint, textLayoutWidth)
         .setEllipsize(TextUtils.TruncateAt.END)
         .build()
-      canvas.withTranslation(textX, textY) {
-        textLayout.draw(this)
+      if (canvas != null) {
+        paint.color = it.color.toColorInt()
+        canvas.drawRoundRect(badge, cornerRadius, cornerRadius, paint)
+        canvas.withTranslation(textX, textY) {
+          textLayout.draw(this)
+        }
       }
 
       lastYCoord = max(badge.bottom + margin, textY + textLayout.height.toFloat())
     }
+    return lastYCoord
   }
 
   private fun Context.dip(value: Float): Float =
