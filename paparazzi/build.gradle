@@ -69,6 +69,11 @@ dependencies {
   } else {
     osLabel = 'linux'
   }
+  // Standalone Skia for accessibility snapshots.
+  def arch = System.getProperty("os.arch") == "aarch64" ? "arm64" : "x64"
+  def host = osName.startsWith("mac") ? "macos" : osName.startsWith("windows") ? "windows" : "linux"
+  implementation "org.jetbrains.skiko:skiko-awt:0.144.6"
+  runtimeOnly "org.jetbrains.skiko:skiko-awt-runtime-${host}-${arch}:0.144.6"
   layoutlibRuntime variantOf(libs.tools.layoutlib.runtime) { classifier(osLabel) }
   layoutlibResources libs.tools.layoutlib.resources
 

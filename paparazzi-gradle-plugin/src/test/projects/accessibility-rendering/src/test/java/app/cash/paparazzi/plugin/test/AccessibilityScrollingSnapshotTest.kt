@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,9 +21,8 @@ class AccessibilityScrollingSnapshotTest {
   @get:Rule
   val paparazzi = Paparazzi(
     theme = "Theme.AppCompat.Light.NoActionBar",
-    deviceConfig = DeviceConfig.PIXEL,
-    renderExtensions = setOf(AccessibilityRenderExtension())
-  )
+    deviceConfig = DeviceConfig.PIXEL
+  ).withAccessibilitySnapshots()
 
   @Test
   fun scrollingSnapshots() {

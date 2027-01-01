@@ -44,7 +44,7 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
+import app.cash.paparazzi.accessibility.accessibilitySnapshot
 import app.cash.paparazzi.agent.InterceptorRegistrar
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.PaparazziCallback
@@ -75,7 +75,6 @@ import com.android.tools.idea.validator.ValidatorData.Level
 import com.android.tools.idea.validator.ValidatorData.Policy
 import com.android.tools.idea.validator.ValidatorData.Type
 import net.bytebuddy.agent.ByteBuddyAgent
-import java.awt.Dimension
 import java.awt.geom.Ellipse2D
 import java.awt.image.BufferedImage
 import java.util.EnumSet
@@ -96,10 +95,17 @@ public class PaparazziSdk @JvmOverloads constructor(
   private val onNewFrame: (BufferedImage) -> Unit
 ) {
   private var validateAccessibility = false
+  private var accessibilitySnapshots = false
+
+  /** Include accessibility highlights and a legend in the output of each snapshot. */
+  public fun withAccessibilitySnapshots(): PaparazziSdk =
+    apply {
+      accessibilitySnapshots = true
+    }
 
   @Deprecated(
     "validateAccessibility is deprecated. " +
-      "Use the AccessibilityRenderExtension for accessibility testing instead."
+      "Use withAccessibilitySnapshots() for accessibility testing instead."
   )
   public constructor(
     environment: Environment = detectEnvironment(),
@@ -278,15 +284,10 @@ public class PaparazziSdk @JvmOverloads constructor(
   private fun takeSnapshots(view: View, startNanos: Long, fps: Int, frameCount: Int) {
     val viewGroup = bridgeRenderSession.rootViews[0].viewObject as ViewGroup
     val modifiedView = renderExtensions.fold(view) { currentView, renderExtension ->
-      val currentSessionRenderingMode = sessionParams.renderingMode
-      if (currentSessionRenderingMode == RenderingMode.SHRINK && renderExtension is AccessibilityRenderExtension) {
-        throw IllegalStateException(
-          "AccessibilityRenderExtension cannot be used with the SHRINK rendering mode. " +
-            "See https://github.com/cashapp/paparazzi/issues/1350 for more context."
-        )
-      } else {
-        renderExtension.renderView(currentView)
-      }
+      renderExtension.renderView(currentView)
+    }
+    check(!accessibilitySnapshots || sessionParams.renderingMode != RenderingMode.SHRINK) {
+      "Accessibility snapshots require a fixed or expanding viewport."
     }
 
     System_Delegate.setNanosTime(0L)
@@ -300,6 +301,7 @@ public class PaparazziSdk @JvmOverloads constructor(
       previousUncaughtExceptionHandler?.uncaughtException(thread, throwable)
     }
 
+    val originalParams = modifiedView.layoutParams
     lateinit var lifecycleOwner: PaparazziLifecycleOwner
 
     try {
@@ -342,7 +344,12 @@ public class PaparazziSdk @JvmOverloads constructor(
         lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
       }
 
-      viewGroup.addView(modifiedView)
+      // Match the viewport constraints previously imposed by the extension's container.
+      if (accessibilitySnapshots) {
+        viewGroup.addView(modifiedView, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+      } else {
+        viewGroup.addView(modifiedView)
+      }
       // Only the non-NORMAL modes derive the canvas from the content, so only those can present a
       // stale canvas to a traversal. Suppressing in NORMAL would skip a measure pass that content
       // subcomposed during measure, such as a Dialog inside a Scaffold, depends on to exist at all.
@@ -391,13 +398,20 @@ public class PaparazziSdk @JvmOverloads constructor(
           }
           validateLayoutAccessibility(modifiedView, image)
         }
-        onNewFrame(scaleImage(frameImage(image)))
+        val capture = frameImage(image)
+        val output = if (accessibilitySnapshots) {
+          accessibilitySnapshot(modifiedView, bridgeRenderSession.systemRootViews, capture)
+        } else {
+          capture
+        }
+        onNewFrame(scaleImage(output))
       }
     } finally {
       if (hasLifecycleOwnerRuntime) {
         lifecycleOwner.registry.currentState = Lifecycle.State.DESTROYED
       }
       viewGroup.removeAllViews()
+      if (accessibilitySnapshots && originalParams != null) modifiedView.layoutParams = originalParams
 
       // Remove any applied render extensions
       if (modifiedView !== view) {
@@ -464,10 +478,6 @@ public class PaparazziSdk @JvmOverloads constructor(
   }
 
   private fun createRenderSession(sessionParams: SessionParams): RenderSessionImpl {
-    if (renderExtensions.any { it is AccessibilityRenderExtension }) {
-      // Reserve space for the legend in the output image without changing the simulated display.
-      sessionParams.setSizeProvider { width, height -> Dimension(width * 2, height) }
-    }
     val renderSession = RenderSessionImpl(sessionParams)
     renderSession.setElapsedFrameTimeNanos(0L)
     return renderSession

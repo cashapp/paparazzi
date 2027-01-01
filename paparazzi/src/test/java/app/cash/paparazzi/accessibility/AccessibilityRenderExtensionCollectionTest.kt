@@ -12,10 +12,10 @@ import org.junit.Test
 
 class AccessibilityRenderExtensionCollectionTest {
   @get:Rule
-  val paparazzi = Paparazzi(renderExtensions = setOf(AccessibilityRenderExtension()))
+  val paparazzi = Paparazzi().withAccessibilitySnapshots()
 
   @Test
-  fun `collects once per pre-draw pass however many layout passes ran`() {
+  fun `collects once per frame however many layout passes ran`() {
     var nodeInfoInitializations = 0
     val counted = TextView(paparazzi.context).apply {
       text = "Counted"
@@ -44,6 +44,6 @@ class AccessibilityRenderExtensionCollectionTest {
     val initializationsPerCollection = nodeInfoInitializations - renderInitializations
 
     assertThat(layoutPasses).isAtLeast(2)
-    assertThat(renderInitializations).isEqualTo(initializationsPerCollection * preDrawPasses)
+    assertThat(renderInitializations).isEqualTo(initializationsPerCollection)
   }
 }
