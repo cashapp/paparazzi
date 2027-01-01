@@ -35,6 +35,7 @@ import java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR
 import java.awt.RenderingHints.VALUE_RENDER_QUALITY
 import java.awt.image.BufferedImage
 import java.awt.image.BufferedImage.TYPE_INT_ARGB
+import java.awt.image.BufferedImage.TYPE_INT_RGB
 import java.io.File
 import java.io.File.separatorChar
 import java.io.IOException
@@ -42,6 +43,7 @@ import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /**
  * Utilities related to image processing.
@@ -280,37 +282,41 @@ internal object ImageUtils {
   }
 
   /**
-   * Runs [compare] on both images padded to the larger bounds. A pixel that only one image has always counts as
-   * different, because [compare] can miss an added edge or accept it as similar.
+   * Scores the area that both images share as [compare] does at equal sizes, and counts every pixel that only one image
+   * has as different.
    */
-  fun comparePadded(
+  fun compareAnySize(
     expected: BufferedImage,
     actual: BufferedImage,
     compare: (BufferedImage, BufferedImage) -> DiffResult
   ): DiffResult {
-    val (paddedExpected, paddedActual) = resizeMaxBounds(expected, actual)
-    val result = compare(paddedExpected, paddedActual)
-    if (expected.width == actual.width && expected.height == actual.height) return result
+    if (expected.width == actual.width && expected.height == actual.height) return compare(expected, actual)
 
-    val (delta, percentDifference, differentPixels) = when (result) {
-      is Identical -> Triple(result.delta, 0f, 0L)
-      is Similar -> Triple(result.delta, 0f, 0L)
-      is Different -> Triple(result.delta, result.percentDifference, result.numDifferentPixels)
+    val sharedWidth = min(expected.width, actual.width)
+    val sharedHeight = min(expected.height, actual.height)
+    val sharedExpected = expected.getSubimage(0, 0, sharedWidth, sharedHeight)
+    val sharedActual = actual.getSubimage(0, 0, sharedWidth, sharedHeight)
+    val (sharedDelta, sharedPercent) = when (val shared = compare(sharedExpected, sharedActual)) {
+      is Identical -> shared.delta to 0f
+      is Similar -> shared.delta to 0f
+      // Sift reports 100% for images without keypoints, even when their pixels are the same.
+      is Different -> shared.delta to if (sharedExpected.hasSamePixels(sharedActual)) 0f else shared.percentDifference
     }
 
-    var unmatchedPixels = 0L
-    for (y in 0 until delta.height) {
-      for (x in 0 until delta.width) {
-        val inExpected = x < expected.width && y < expected.height
-        val inActual = x < actual.width && y < actual.height
-        if (inExpected != inActual) {
-          unmatchedPixels++
-          delta.setRGB(x, y, Color.WHITE.rgb)
-        }
-      }
-    }
-    val unmatchedPercent = unmatchedPixels * 100f / (delta.width * delta.height)
-    return Different(delta, max(percentDifference, unmatchedPercent), max(differentPixels, unmatchedPixels))
+    val delta = BufferedImage(max(expected.width, actual.width), max(expected.height, actual.height), TYPE_INT_RGB)
+    val g = delta.createGraphics()
+    g.color = Color.WHITE
+    g.fillRect(0, 0, expected.width, expected.height)
+    g.fillRect(0, 0, actual.width, actual.height)
+    g.drawImage(sharedDelta, 0, 0, null)
+    g.dispose()
+
+    val sharedPixels = sharedWidth * sharedHeight
+    val unmatchedPixels = expected.width * expected.height + actual.width * actual.height - 2 * sharedPixels
+    // The shared percentage is already rounded. Adding whole pixels keeps that error out of the sum.
+    val differentPixels = (sharedPercent.toDouble() * sharedPixels / 100).roundToLong() + unmatchedPixels
+    val percentDifference = (differentPixels * 100.0 / (delta.width * delta.height)).toFloat()
+    return Different(delta, percentDifference, differentPixels)
   }
 
   fun BufferedImage.resize(targetWidth: Int, targetHeight: Int): BufferedImage {
@@ -320,20 +326,6 @@ internal object ImageUtils {
       g.dispose()
     }
   }
-
-  fun resizeMaxBounds(firstImage: BufferedImage, secondImage: BufferedImage): Pair<BufferedImage, BufferedImage> {
-    val width = max(firstImage.width, secondImage.width)
-    val height = max(firstImage.height, secondImage.height)
-
-    return firstImage.updateSize(width, height) to secondImage.updateSize(width, height)
-  }
-
-  private fun BufferedImage.updateSize(targetWidth: Int, targetHeight: Int) =
-    if (width != targetWidth || height != targetHeight) {
-      resize(targetWidth, targetHeight)
-    } else {
-      this
-    }
 
   fun getThumbnailScale(image: BufferedImage): Double {
     val maxDimension = max(image.width, image.height)

@@ -2,7 +2,7 @@ package app.cash.paparazzi.internal.differs
 
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.Differ.DiffResult
-import app.cash.paparazzi.internal.ImageUtils.comparePadded
+import app.cash.paparazzi.internal.ImageUtils.compareAnySize
 import java.awt.Color
 import java.awt.image.BufferedImage
 import kotlin.math.exp
@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 
 internal object Flip : Differ {
   override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult =
-    comparePadded(expected, actual, ::compareSameSize)
+    compareAnySize(expected, actual, ::compareSameSize)
 
   private fun compareSameSize(expected: BufferedImage, actual: BufferedImage): DiffResult {
     val w = expected.width
