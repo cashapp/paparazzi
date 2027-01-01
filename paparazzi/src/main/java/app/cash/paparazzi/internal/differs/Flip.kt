@@ -2,7 +2,7 @@ package app.cash.paparazzi.internal.differs
 
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.Differ.DiffResult
-import app.cash.paparazzi.internal.ImageUtils.resizeMaxBounds
+import app.cash.paparazzi.internal.ImageUtils.comparePadded
 import java.awt.Color
 import java.awt.image.BufferedImage
 import kotlin.math.exp
@@ -11,9 +11,10 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 internal object Flip : Differ {
-  override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult {
-    val (expected, actual) = resizeMaxBounds(expected, actual)
+  override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult =
+    comparePadded(expected, actual, ::compareSameSize)
 
+  private fun compareSameSize(expected: BufferedImage, actual: BufferedImage): DiffResult {
     val w = expected.width
     val h = expected.height
     val deltaImage = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)

@@ -2,7 +2,7 @@ package app.cash.paparazzi.internal.differs
 
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.Differ.DiffResult
-import app.cash.paparazzi.internal.ImageUtils.resizeMaxBounds
+import app.cash.paparazzi.internal.ImageUtils.comparePadded
 import java.awt.Color
 import java.awt.Graphics2D
 import java.awt.image.BufferedImage
@@ -13,9 +13,10 @@ import kotlin.math.min
 import kotlin.math.pow
 
 internal object Sift : Differ {
-  override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult {
-    val (expected, actual) = resizeMaxBounds(expected, actual)
+  override fun compare(expected: BufferedImage, actual: BufferedImage): DiffResult =
+    comparePadded(expected, actual, ::compareSameSize)
 
+  private fun compareSameSize(expected: BufferedImage, actual: BufferedImage): DiffResult {
     val width = expected.width
     val height = expected.height
 

@@ -1,5 +1,6 @@
 package app.cash.paparazzi.internal
 
+import app.cash.paparazzi.internal.ImageUtils.resize
 import app.cash.paparazzi.internal.differs.DeltaE2000
 import app.cash.paparazzi.internal.differs.Flip
 import app.cash.paparazzi.internal.differs.Mssim
@@ -11,6 +12,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.awt.Color
 import java.awt.image.BufferedImage
 import java.awt.image.BufferedImage.TYPE_INT_ARGB
 import java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE
@@ -57,6 +59,21 @@ class ImageVerificationTest {
         ImageUtils.assertImageSimilar("golden.png", golden, image, 100.0, tempDir.newFolder(), Sift)
       }
       assertThat(error).hasMessageThat().contains("Heights differ too much for golden.png")
+    }
+  }
+
+  @Test
+  fun `perceptual differs report an added edge`() {
+    val golden = BufferedImage(20, 20, TYPE_INT_ARGB)
+    golden.graphics.fillRect(4, 4, 8, 8)
+    val image = golden.resize(20, 21)
+    for (differ in listOf(Mssim, Sift, Flip, DeltaE2000)) {
+      val (delta, percentDifference) = ImageUtils.compareImages(golden, image, differ)
+      assertThat(percentDifference).isEqualTo(100f / 21)
+      assertThat(delta.getRGB(0, 20)).isEqualTo(Color.WHITE.rgb)
+
+      // A 1 px change can still pass within the configured tolerance.
+      ImageUtils.assertImageSimilar("golden.png", golden, image, 5.0, tempDir.root, differ)
     }
   }
 

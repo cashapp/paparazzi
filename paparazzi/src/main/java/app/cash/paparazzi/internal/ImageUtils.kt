@@ -17,6 +17,7 @@
 package app.cash.paparazzi.internal
 
 import app.cash.paparazzi.Differ
+import app.cash.paparazzi.Differ.DiffResult
 import app.cash.paparazzi.Differ.DiffResult.Different
 import app.cash.paparazzi.Differ.DiffResult.Identical
 import app.cash.paparazzi.Differ.DiffResult.Similar
@@ -276,6 +277,40 @@ internal object ImageUtils {
     }
 
     return if (right > left) Rectangle(left, top, right - left, bottom - top) else null
+  }
+
+  /**
+   * Runs [compare] on both images padded to the larger bounds. A pixel that only one image has always counts as
+   * different, because [compare] can miss an added edge or accept it as similar.
+   */
+  fun comparePadded(
+    expected: BufferedImage,
+    actual: BufferedImage,
+    compare: (BufferedImage, BufferedImage) -> DiffResult
+  ): DiffResult {
+    val (paddedExpected, paddedActual) = resizeMaxBounds(expected, actual)
+    val result = compare(paddedExpected, paddedActual)
+    if (expected.width == actual.width && expected.height == actual.height) return result
+
+    val (delta, percentDifference, differentPixels) = when (result) {
+      is Identical -> Triple(result.delta, 0f, 0L)
+      is Similar -> Triple(result.delta, 0f, 0L)
+      is Different -> Triple(result.delta, result.percentDifference, result.numDifferentPixels)
+    }
+
+    var unmatchedPixels = 0L
+    for (y in 0 until delta.height) {
+      for (x in 0 until delta.width) {
+        val inExpected = x < expected.width && y < expected.height
+        val inActual = x < actual.width && y < actual.height
+        if (inExpected != inActual) {
+          unmatchedPixels++
+          delta.setRGB(x, y, Color.WHITE.rgb)
+        }
+      }
+    }
+    val unmatchedPercent = unmatchedPixels * 100f / (delta.width * delta.height)
+    return Different(delta, max(percentDifference, unmatchedPercent), max(differentPixels, unmatchedPixels))
   }
 
   fun BufferedImage.resize(targetWidth: Int, targetHeight: Int): BufferedImage {
