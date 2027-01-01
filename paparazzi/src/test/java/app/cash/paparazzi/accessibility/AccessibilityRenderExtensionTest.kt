@@ -76,7 +76,7 @@ class AccessibilityRenderExtensionTest {
     val element = AccessibilityElement(
       id = "list-item",
       displayBounds = Rect(),
-      isInList = "<in-list>"
+      semantics = AccessibilitySemantics(inList = true)
     )
 
     assertThat(element.legendText).isEmpty()
