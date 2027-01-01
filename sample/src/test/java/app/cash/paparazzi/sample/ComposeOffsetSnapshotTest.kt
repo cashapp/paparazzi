@@ -8,6 +8,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -53,6 +55,13 @@ class ComposeOffsetSnapshotTest {
   @Test
   fun tweenAfterDelay() = assertBarWidths(expectedStartMillis = 200L) { DelayedTweenBar() }
 
+  /**
+   * The target changes after the delay, and the transition's frame loop is launched by the frame
+   * that recomposes it, so it gets its first frame one 60 Hz frame later, as on a device.
+   */
+  @Test
+  fun transitionAfterDelay() = assertBarWidths(expectedStartMillis = 217L, tolerancePx = 1) { DelayedTransitionBar() }
+
   @Test
   fun valueAnimatorStartedInComposition() = assertBarWidths(expectedStartMillis = 0L) { ValueAnimatorBar() }
 
@@ -64,13 +73,14 @@ class ComposeOffsetSnapshotTest {
     }
   }
 
-  private fun assertBarWidths(expectedStartMillis: Long, content: @Composable () -> Unit) {
+  private fun assertBarWidths(expectedStartMillis: Long, tolerancePx: Int = 0, content: @Composable () -> Unit) {
     for (offsetMillis in listOf(0L, 100L, 300L, 500L, 1_000L)) {
       paparazzi.snapshot(offsetMillis = offsetMillis, composable = content)
       assertEquals(
         "${offsetMillis}ms",
-        expectedWidth(offsetMillis, expectedStartMillis),
-        barWidth(handler.last())
+        expectedWidth(offsetMillis, expectedStartMillis).toFloat(),
+        barWidth(handler.last()).toFloat(),
+        tolerancePx.toFloat()
       )
     }
   }
@@ -154,6 +164,20 @@ internal fun DelayedTweenBar() {
     fraction.animateTo(1f, tween(1_000, easing = LinearEasing))
   }
   Bar(fraction.value)
+}
+
+@Composable
+private fun DelayedTransitionBar() {
+  var target by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    delay(200)
+    target = true
+  }
+  val fraction by updateTransition(target, label = "bar").animateFloat(
+    transitionSpec = { tween(1_000, easing = LinearEasing) },
+    label = "fraction"
+  ) { if (it) 1f else 0f }
+  Bar(fraction)
 }
 
 @Composable

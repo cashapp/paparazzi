@@ -506,7 +506,7 @@ public class PaparazziSdk @JvmOverloads constructor(
     data.choreographerCallbacks.earliestDueMillis()?.let { dueMillis ->
       next = minOf(next, maxOf(nowNanos + FRAME_INTERVAL_NANOS, TimeUnit.MILLISECONDS.toNanos(dueMillis)))
     }
-    // Messages already due were posted during this frame and run at the next step anyway.
+    // Messages already due were posted during the frame and ran after it.
     data.handlerMessageQueue.earliestDueMillis(after = TimeUnit.NANOSECONDS.toMillis(nowNanos))?.let { dueMillis ->
       next = minOf(next, TimeUnit.MILLISECONDS.toNanos(dueMillis))
     }
@@ -537,6 +537,10 @@ public class PaparazziSdk @JvmOverloads constructor(
         if (elapsed > 0L) vsyncNanos += elapsed
       }
       Choreographer_Delegate.doFrame(vsyncNanos)
+      // Run the work the frame posted, as layoutlib's own RenderSession#executeCallbacks does. Effects
+      // that the frame's recomposition launched, such as a Transition's frame loop after its target
+      // changed, start now and request their first frame from this one.
+      executeHandlerCallbacks()
 
       return block()
     } catch (e: Throwable) {
