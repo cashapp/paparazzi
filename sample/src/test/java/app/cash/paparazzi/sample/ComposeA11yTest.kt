@@ -23,13 +23,16 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -207,6 +210,53 @@ class ComposeA11yTest {
         item {
           IconToggleButton(checked = true, onCheckedChange = { }) {
             Text("Toggle")
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun traversalIndexInsideNonGroupContainer() {
+    paparazzi.snapshot {
+      Column {
+        Text("Second")
+        Box(modifier = Modifier.testTag("wrapper")) {
+          Text("First", modifier = Modifier.semantics { traversalIndex = -1f })
+        }
+      }
+    }
+  }
+
+  @Test
+  fun traversalGroupInsideNonGroupContainer() {
+    paparazzi.snapshot {
+      Column {
+        Text("Third")
+        Box(modifier = Modifier.testTag("wrapper")) {
+          Column(
+            modifier = Modifier.semantics {
+              isTraversalGroup = true
+              traversalIndex = -1f
+            }
+          ) {
+            Text("First")
+            Text("Second")
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun traversalGroupIsolationInsideNonGroupContainer() {
+    paparazzi.snapshot {
+      Column {
+        Text("First")
+        Box(modifier = Modifier.testTag("wrapper")) {
+          Column(modifier = Modifier.semantics { isTraversalGroup = true }) {
+            Text("Third")
+            Text("Second", modifier = Modifier.semantics { traversalIndex = -1f })
           }
         }
       }
