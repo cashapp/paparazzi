@@ -55,6 +55,7 @@ import app.cash.paparazzi.internal.PaparazziSavedStateRegistryOwner
 import app.cash.paparazzi.internal.Renderer
 import app.cash.paparazzi.internal.SessionParamsBuilder
 import app.cash.paparazzi.internal.interceptors.EditModeInterceptor
+import app.cash.paparazzi.internal.interceptors.ImageDecoderAssetInterceptor
 import app.cash.paparazzi.internal.layoutlib.LayoutlibPatch
 import app.cash.paparazzi.internal.layoutlib.RenderSizingState
 import app.cash.paparazzi.internal.parsers.LayoutPullParser
@@ -145,6 +146,7 @@ public class PaparazziSdk @JvmOverloads constructor(
   public fun setup() {
     if (!isInitialized) {
       registerViewEditModeInterception()
+      registerImageDecoderAssetInterception()
 
       val instrumentation = ByteBuddyAgent.install()
       // Installing the patch loads android.view.View, and its interceptor can't be applied to an
@@ -612,6 +614,14 @@ public class PaparazziSdk @JvmOverloads constructor(
       "android.view.View",
       "isInEditMode",
       EditModeInterceptor::class.java
+    )
+  }
+
+  private fun registerImageDecoderAssetInterception() {
+    InterceptorRegistrar.addMethodInterceptor(
+      "android.graphics.ImageDecoder\$AssetSource",
+      "createImageDecoder",
+      ImageDecoderAssetInterceptor::class.java
     )
   }
 
