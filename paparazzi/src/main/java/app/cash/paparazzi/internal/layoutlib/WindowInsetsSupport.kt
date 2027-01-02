@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.view.WindowManagerGlobal
 import android.view.WindowRelayoutResult
 import com.android.layoutlib.bridge.impl.Layout
+import java.util.IdentityHashMap
 
 /**
  * Compatibility with Layoutlib's base window when system UI is shown.
@@ -23,6 +24,10 @@ import com.android.layoutlib.bridge.impl.Layout
  * upstream reply is never replaced here.
  */
 internal object WindowInsetsSupport {
+  // Carries the captured state from relayout's entry hook to its exit hook, which cannot share a
+  // local without adding one to the instrumented method.
+  private val savedInsets = IdentityHashMap<IWindow, InsetsState>()
+
   @JvmStatic
   fun configureBaseWindow(window: Window, content: View?) {
     if (content is Layout && content.insetsFrameProviders.isNotEmpty()) {
@@ -46,8 +51,32 @@ internal object WindowInsetsSupport {
     }
   }
 
+  /** Called at the start of BridgeWindowSession.relayout. */
   @JvmStatic
-  fun captureInsets(window: IWindow): InsetsState? {
+  fun beforeRelayout(window: IWindow, result: WindowRelayoutResult?) {
+    val saved = captureInsets(window)
+    if (saved == null) {
+      savedInsets.remove(window)
+      return
+    }
+    savedInsets[window] = saved
+    if (result != null) {
+      // ViewRootImpl reuses this output. Remove our previous copy before calling upstream, so a
+      // non-empty reply on exit really was populated by upstream, not left over from our last call.
+      result.insetsState.set(InsetsState(), true)
+    }
+  }
+
+  /** Called at the end of BridgeWindowSession.relayout. */
+  @JvmStatic
+  fun restoreInsets(window: IWindow, result: WindowRelayoutResult?) {
+    val saved = savedInsets.remove(window)
+    if (saved != null && result != null && result.insetsState.sourceSize() == 0) {
+      result.insetsState.set(saved, true)
+    }
+  }
+
+  private fun captureInsets(window: IWindow): InsetsState? {
     val token = window.asBinder()
     for (view in WindowManagerGlobal.getInstance().windowViews) {
       val root = view.parent as? ViewRootImpl ?: continue
@@ -61,22 +90,6 @@ internal object WindowInsetsSupport {
       return InsetsState(state, true)
     }
     return null
-  }
-
-  @JvmStatic
-  fun clearReply(saved: InsetsState?, result: WindowRelayoutResult?) {
-    if (saved != null && result != null) {
-      // ViewRootImpl reuses this output. Remove our previous copy before calling upstream, so a
-      // non-empty reply on exit really was populated by upstream, not left over from our last call.
-      result.insetsState.set(InsetsState(), true)
-    }
-  }
-
-  @JvmStatic
-  fun restoreInsets(saved: InsetsState?, result: WindowRelayoutResult?) {
-    if (saved != null && result != null && result.insetsState.sourceSize() == 0) {
-      result.insetsState.set(saved, true)
-    }
   }
 
   private fun findBaseLayout(view: View): Layout? {
