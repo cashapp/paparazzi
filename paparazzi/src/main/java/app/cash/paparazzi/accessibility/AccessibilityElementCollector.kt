@@ -87,7 +87,17 @@ internal class AccessibilityElementCollector {
     }
   }
 
-  internal fun SemanticsNode.orderSemanticsNodeGroup(): List<SemanticsNode> {
+  internal fun SemanticsNode.orderSemanticsNodeGroup(): List<SemanticsNode> =
+    collectTraversalEntries()
+      .sortedWith(
+        compareBy(
+          { it.traversalIndex },
+          { it.orderIndex } // Order of discovery = fallback layout order
+        )
+      )
+      .flatMap { it.nodes }
+
+  private fun SemanticsNode.collectTraversalEntries(): List<SemanticsNodeTraversalEntry> {
     val topLevelNodes = mutableListOf<SemanticsNodeTraversalEntry>()
 
     val currentNodeTraversalIndex = config.getOrNull(SemanticsProperties.TraversalIndex)
@@ -98,10 +108,9 @@ internal class AccessibilityElementCollector {
     }
 
     for (child in children) {
-      val descendants = child.orderSemanticsNodeGroup()
-      if (child.config.getOrNull(SemanticsProperties.IsTraversalGroup) == true) {
-        // Treat group as one item, recurse within it
-        val childTraversalIndex = child.config.getOrNull(SemanticsProperties.TraversalIndex)
+      val childTraversalIndex = child.config.getOrNull(SemanticsProperties.TraversalIndex)
+      if (child.config.getOrNull(SemanticsProperties.IsTraversalGroup) == true || childTraversalIndex != null) {
+        val descendants = child.orderSemanticsNodeGroup()
         topLevelNodes.add(
           if (childTraversalIndex != null) {
             SemanticsNodeTraversalEntry(childTraversalIndex, descendants)
@@ -110,26 +119,13 @@ internal class AccessibilityElementCollector {
           }
         )
       } else {
-        // Leaf or regular node
-        val childTraversalIndex = child.config.getOrNull(SemanticsProperties.TraversalIndex)
-        if (childTraversalIndex != null) {
-          topLevelNodes.add(SemanticsNodeTraversalEntry(childTraversalIndex, descendants))
-        } else {
-          for (node in descendants) {
-            topLevelNodes.add(SemanticsNodeTraversalEntry(nodes = listOf(node)))
-          }
-        }
+        // Hoist non-group descendants without flattening so their traversalIndex and nested
+        // traversal groups stay intact when sorted against outer siblings.
+        topLevelNodes.addAll(child.collectTraversalEntries())
       }
     }
 
     return topLevelNodes
-      .sortedWith(
-        compareBy(
-          { it.traversalIndex },
-          { it.orderIndex } // Order of discovery = fallback layout order
-        )
-      )
-      .flatMap { it.nodes }
   }
 
   private fun ViewGroup.orderViewGroup(): List<View> {
