@@ -374,4 +374,23 @@ class AccessibilityElementCollectorTest {
     assertThat(element.contentDescription).isEqualTo("List Label")
     assertThat(element.isMissingDescription).isFalse()
   }
+
+  @Test
+  fun `hidden view groups and their descendants are not flagged as missing description`() {
+    val container = LinearLayout(paparazzi.context).apply {
+      addView(Button(context))
+      for (hidden in listOf(View.GONE, View.INVISIBLE)) {
+        addView(
+          FrameLayout(context).apply {
+            visibility = hidden
+            isClickable = true
+            addView(CheckBox(context))
+          }
+        )
+      }
+    }
+    val elements = collector.collect(container, null)
+
+    assertThat(elements.map { it.id }).containsExactly("Button($MISSING_DESCRIPTION_LABEL)")
+  }
 }
