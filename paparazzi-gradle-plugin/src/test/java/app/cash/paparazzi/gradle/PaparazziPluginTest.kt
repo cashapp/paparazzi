@@ -30,6 +30,7 @@ class PaparazziPluginTest {
   fun setUp() {
     gradleRunner = GradleRunner.create()
       .withPluginClasspath()
+      .withTestKitDir(testKitDir)
   }
 
   @After
@@ -2007,6 +2008,17 @@ class PaparazziPluginTest {
   }
 
   companion object {
+    /**
+     * The fixture builds' Gradle user home. Without a heap setting they run in Gradle's default
+     * 512 MB daemon, which AGP's transform of Robolectric's 157 MB native runtime jar can exhaust:
+     * the robolectric fixture fails at 448 MB. Properties here apply to every fixture build,
+     * including fixtures with their own gradle.properties, so they keep sharing one daemon.
+     */
+    private val testKitDir: File = File(System.getProperty("java.io.tmpdir"), ".gradle-test-kit").apply {
+      mkdirs()
+      resolve("gradle.properties").writeText("org.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m\n")
+    }
+
     private const val GRADLE_CACHE_TRANSFORMS_PATH_REGEX = "^caches/[0-9]{1,2}.[0-9]{1,2}(.[0-9])?(-rc-[0-9]{1,2})?/transforms/[0-9a-f]{32}/(workspace/)?transformed"
 
     private val CONFIG_ADAPTER =
