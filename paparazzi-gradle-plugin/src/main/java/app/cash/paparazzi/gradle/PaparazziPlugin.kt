@@ -35,6 +35,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Dependency
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE
 import org.gradle.api.file.Directory
@@ -158,7 +159,20 @@ public class PaparazziPlugin @Inject constructor(
       val reportOutputDir =
         project.extensions.getByType(ReportingExtension::class.java).baseDirectory.dir("paparazzi/${variant.name}")
 
-      val sources = AndroidVariantSources(variant)
+      // AGP generates a library's unit test R classes from the unit test runtime classpath, but an
+      // app's unit tests use the app's own R classes. Resources must come from the same classpath.
+      // https://android.googlesource.com/platform/tools/base/+/0006f44d194daa397f100b5185a99a63a60a1d43/build-system/gradle-core/src/main/java/com/android/build/api/component/impl/features/AndroidResourcesCreationConfigImpl.kt#135
+      val resourceClasspath = when (extension) {
+        is LibraryAndroidComponentsExtension,
+        is KotlinMultiplatformAndroidComponentsExtension -> testVariant.runtimeConfiguration
+        else -> variant.runtimeConfiguration
+      }
+      // A library's unit test classpath includes the library itself, whose resources are local.
+      val currentProject = project.buildTreePath
+      val dependencies = ResourceDependencies(resourceClasspath) {
+        it !is ProjectComponentIdentifier || it.buildTreePath != currentProject
+      }
+      val sources = AndroidVariantSources(variant, dependencies)
 
       val writeResourcesTask = project.tasks.register(
         "preparePaparazzi${variantSlug}Resources",
@@ -175,10 +189,8 @@ public class PaparazziPlugin @Inject constructor(
         task.projectResourceDirs.set(sources.localResourceDirs.relativize(projectDirectory))
         task.moduleResourceDirs.set(sources.moduleResourceDirs.relativize(projectDirectory))
         task.aarExplodedDirs.set(sources.aarExplodedDirs.relativize(gradleHomeDir))
-        task.projectAssetDirs.set(
-          sources.localAssetDirs.relativize(projectDirectory)
-            .zip(sources.moduleAssetDirs.relativize(projectDirectory), List<String>::plus)
-        )
+        task.projectAssetDirs.set(sources.localAssetDirs.relativize(projectDirectory))
+        task.projectAssetDirs.addAll(sources.moduleAssetDirs.relativize(projectDirectory))
         task.aarAssetDirs.set(sources.aarAssetDirs.relativize(gradleHomeDir))
         task.paparazziResources.set(buildDirectory.file("intermediates/paparazzi/${variant.name}/resources.json"))
       }

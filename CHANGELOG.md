@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [2.0.0-alpha06] - 2026-12-18
+
+This release moves to LayoutLib 17, which addresses the CVE in earlier layoutlib versions, and targets API 37.
+
+Accessibility, text, dialog and `showSystemUi` goldens may change with this version and need re-recording.
+
+### New
+* LayoutLib v17.0.3 (#2478)
+* Compose 1.13.1 (#2480, #2556, #2579)
+* Kotlin 2.4.21 (#2498)
+* Bump compileSdk target to API 37 (#2410)
+* [Gradle Plugin] Gradle 9.9.4 (#2593)
+* [Gradle Plugin] Android Gradle Plugin 9.4.1 (#2435, #2477)
+
+### Fixed
+* Preserve system bar insets when `showSystemUi` is enabled (#2562)
+* Apply layoutlib patches to classes loaded before the first render (#2484, #2603)
+* Make `overwriteOnMaxPercentDifference` APNG-aware (#2395)
+* Include frame rate in video report hashes (#2532, #2606)
+* Skip the differ when a snapshot matches its golden, making verification about 24% faster (#2494, #2605)
+* Reduce allocations during setup and APNG decoding (#2485, #2495, #2496, #2497)
+* [Gradle Plugin] Match resource classpath to the test's R classes (#2601)
+* [Accessibility] Preserve Compose scroll positions in accessibility captures (#2489)
+* [Accessibility] Lay out Compose roots before collecting accessibility bounds (#2553)
+* [Accessibility] Skip unattached Compose roots during accessibility collection (#2486)
+* [Accessibility] Stop accessibility collection from making a view its own child (#2524)
+* [Accessibility] Keep a tab's selected state in the accessibility legend (#2540)
+
+Kudos to @colinmarsch, @eric-labelle, @geoff-powell, @c-soon, @FrancoisBlavoet, @premsinghsodha7, @smader1210 and others for contributions this release!
+
 ## [2.0.0-alpha05.1] - 2026-09-28
 
 This release swaps layoutlib's simplified window and render model for the framework's, so behavior follows the platform as it changes. Dialogs, popups and sheets are real windows with their own `ViewRootImpl`, giving z-order, dimming and per-window insets that match the device. Measure, layout and pre-draw run through `ViewRootImpl.doTraversal()`, and each render session owns its `Looper`.
@@ -545,7 +575,8 @@ As of this release, consumers must build on Java 11 environments.
 
 
 
-[Unreleased]: https://github.com/cashapp/paparazzi/compare/2.0.0-alpha05.1...HEAD
+[Unreleased]: https://github.com/cashapp/paparazzi/compare/2.0.0-alpha06...HEAD
+[2.0.0-alpha06]: https://github.com/cashapp/paparazzi/releases/tag/2.0.0-alpha06
 [2.0.0-alpha05.1]: https://github.com/cashapp/paparazzi/releases/tag/2.0.0-alpha05.1
 [2.0.0-alpha05]: https://github.com/cashapp/paparazzi/releases/tag/2.0.0-alpha05
 [2.0.0-alpha04]: https://github.com/cashapp/paparazzi/releases/tag/2.0.0-alpha04

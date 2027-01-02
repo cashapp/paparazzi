@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.LiveRegionMode.Companion.Assertive
 import androidx.compose.ui.semantics.LiveRegionMode.Companion.Polite
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
@@ -36,8 +37,6 @@ import androidx.compose.ui.text.LinkAnnotation
 internal data class AccessibilityElement(
   val id: String,
   val displayBounds: Rect,
-  val beforeElementId: String? = null,
-  val afterElementId: String? = null,
   val stateDescription: String? = null,
   val selected: String? = null,
   val toggleableState: String? = null,
@@ -148,10 +147,10 @@ internal data class AccessibilityElement(
 
       val parentView = parent as? View
       val isInList = if (parentView != null && parentView.isImportantForAccessibility) {
-        val parentNodeInfo = createAccessibilityNodeInfo()
-        parentView.onInitializeAccessibilityNodeInfo(parentNodeInfo)
-
-        parentNodeInfo.collectionInfo?.let { IN_LIST_LABEL }
+        // The parent's node has to be sourced from the parent: an attached ViewGroup adds each of
+        // its children to the node it initializes, and Android rejects - and logs - adding the
+        // node's own source as its child.
+        parentView.createAccessibilityNodeInfo().collectionInfo?.let { IN_LIST_LABEL }
       } else {
         null
       }
@@ -224,8 +223,10 @@ internal data class AccessibilityElement(
       }
 
       val stateDescription = config.getOrNull(SemanticsProperties.StateDescription)
-      val selected = if (stateDescription != null) {
-        // The selected state is only read by TalkBack if the state description is not set.
+      val isTab = config.getOrNull(SemanticsProperties.Role) == Role.Tab
+      val selected = if (stateDescription != null && !isTab) {
+        // Compose reports selection as a state description, which a set one replaces. Tabs report
+        // it as AccessibilityNodeInfo.isSelected instead, so TalkBack reads both.
         null
       } else {
         config.getOrNull(SemanticsProperties.Selected)

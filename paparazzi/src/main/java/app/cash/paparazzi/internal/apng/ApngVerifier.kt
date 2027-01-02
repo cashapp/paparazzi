@@ -18,6 +18,7 @@ package app.cash.paparazzi.internal.apng
 import app.cash.paparazzi.Differ
 import app.cash.paparazzi.internal.ImageUtils
 import app.cash.paparazzi.internal.ImageUtils.resize
+import app.cash.paparazzi.internal.hasSamePixels
 import okio.FileSystem
 import okio.Path
 import java.awt.image.BufferedImage
@@ -67,6 +68,10 @@ internal class ApngVerifier(
 
   fun verifyFrame(image: BufferedImage) {
     val (expectedFrame, actualFrame) = resizeMaxBounds(currentGoldenFrame ?: blankFrame, image)
+    if (deltaWriter == null && expectedFrame.hasSamePixels(actualFrame)) {
+      currentGoldenFrame = pngReader.readNextFrame()
+      return
+    }
     val (deltaImage, percentDifferent) = ImageUtils.compareImages(expectedFrame, actualFrame, differ)
     if (percentDifferent > maxPercentDifference) {
       if (deltaWriter == null) {

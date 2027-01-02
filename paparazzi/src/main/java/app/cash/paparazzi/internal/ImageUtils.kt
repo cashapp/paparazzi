@@ -40,6 +40,7 @@ import java.io.IOException
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Utilities related to image processing.
@@ -56,6 +57,7 @@ internal object ImageUtils {
     failureDir: File,
     differ: Differ
   ) {
+    if (goldenImage.hasSamePixels(image)) return
     val (deltaImage, percentDifference) = compareImages(goldenImage, image, differ)
 
     val goldenImageWidth = goldenImage.width
@@ -256,27 +258,24 @@ internal object ImageUtils {
     val maxWidth = max(firstImageWidth, secondImageWidth)
     val maxHeight = max(firstImageHeight, secondImageHeight)
 
-    var (left, right, top, bottom) = listOf(-1, -1, -1, -1)
+    var left = maxWidth
+    var top = maxHeight
+    var right = 0
+    var bottom = 0
     for (y in 0 until maxHeight) {
       for (x in 0 until maxWidth) {
         val firstRgb = if (x < firstImageWidth && y < firstImageHeight) firstImage.getRGB(x, y) else null
         val secondRgb = if (x < secondImageWidth && y < secondImageHeight) secondImage.getRGB(x, y) else null
         if (firstRgb != secondRgb) {
-          if (x < left || left == -1) left = x
-          if (x > right) right = x
-          if (y < top || top == -1) top = y
-          if (y > bottom) bottom = y
+          left = min(left, x)
+          top = min(top, y)
+          right = max(right, x + 1)
+          bottom = max(bottom, y + 1)
         }
       }
     }
 
-    val diffWidth = right - left
-    val diffHeight = bottom - top
-    return if (diffWidth > 0 && diffHeight > 0) {
-      Rectangle(left, top, diffWidth + 1, diffHeight + 1)
-    } else {
-      null
-    }
+    return if (right > left) Rectangle(left, top, right - left, bottom - top) else null
   }
 
   fun BufferedImage.resize(targetWidth: Int, targetHeight: Int): BufferedImage {
@@ -304,3 +303,38 @@ internal object ImageUtils {
 }
 
 private const val MAC_OSX_FONT_DIALOG_SIZE_12_ASCENT: Int = 12
+
+/** Returns true if [other] has the same dimensions and exact ARGB pixels. */
+internal fun BufferedImage.hasSamePixels(other: BufferedImage): Boolean {
+  if (width != other.width || height != other.height) return false
+  val row = IntArray(width)
+  val otherRow = IntArray(width)
+  for (y in 0 until height) {
+    readRow(y, row)
+    other.readRow(y, otherRow)
+    if (!row.contentEquals(otherRow)) return false
+  }
+  return true
+}
+
+internal fun BufferedImage.readRow(y: Int, row: IntArray) {
+  when (type) {
+    TYPE_INT_ARGB, BufferedImage.TYPE_INT_ARGB_PRE -> {
+      raster.getDataElements(0, y, width, 1, row)
+      // coerceData changes the alpha state without updating the image type.
+      if (!isAlphaPremultiplied) return
+      for (x in row.indices) row[x] = unpremultiply(row[x])
+    }
+    else -> getRGB(0, y, width, 1, row, 0, width)
+  }
+}
+
+// DirectColorModel's conversion, so the result matches getRGB:
+// https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.desktop/share/classes/java/awt/image/DirectColorModel.java#L321-L332
+private fun unpremultiply(pixel: Int): Int {
+  val a = pixel ushr 24
+  if (a == 255) return pixel
+  if (a == 0) return 0
+  fun c(shift: Int) = ((pixel shr shift and 0xFF) * 255.0f / a + 0.5f).toInt()
+  return (a shl 24) or (c(16) shl 16) or (c(8) shl 8) or c(0)
+}

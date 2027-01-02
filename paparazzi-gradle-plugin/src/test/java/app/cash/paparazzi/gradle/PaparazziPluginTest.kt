@@ -22,6 +22,7 @@ import java.io.File
 @Suppress("ktlint:standard:max-line-length")
 class PaparazziPluginTest {
   private val filesToDelete = mutableListOf<File>()
+  private val filesToRestore = mutableMapOf<File, ByteArray>()
 
   private lateinit var gradleRunner: GradleRunner
 
@@ -34,6 +35,7 @@ class PaparazziPluginTest {
   @After
   fun tearDown() {
     filesToDelete.forEach(File::deleteRecursively)
+    filesToRestore.forEach { (file, bytes) -> file.writeBytes(bytes) }
   }
 
   @Test
@@ -410,6 +412,21 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun isolatedProjects() {
+    val fixtureRoot = File("src/test/projects/resource-multi-module")
+
+    // TestKit can reuse a cached configuration even when the plugin classpath changes.
+    fixtureRoot.resolve(".gradle/configuration-cache").deleteRecursively()
+
+    val result = gradleRunner
+      .withArguments(":app:verifyPaparazziDebug", "--isolated-projects", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    assertThat(result.task(":app:preparePaparazziDebugResources")).isNotNull()
+    assertThat(result.task(":app:testDebugUnitTest")).isNotNull()
+  }
+
+  @Test
   fun interceptViewEditMode() {
     val fixtureRoot = File("src/test/projects/edit-mode-intercept")
 
@@ -542,9 +559,9 @@ class PaparazziPluginTest {
   fun rerunVerifyOnResourceChange() {
     val fixtureRoot = File("src/test/projects/rerun-resource-change")
 
-    val snapshotsDir = File(fixtureRoot, "src/test/snapshots")
+    val snapshotsDir = File(fixtureRoot, "src/test/snapshots").registerForDeletionOnExit()
     snapshotsDir.deleteRecursively()
-    val valuesDir = File(fixtureRoot, "src/main/res/values")
+    val valuesDir = File(fixtureRoot, "src/main/res/values").registerForDeletionOnExit()
     valuesDir.deleteRecursively()
 
     val destResourceFile = File(valuesDir, "colors.xml")
@@ -1328,7 +1345,7 @@ class PaparazziPluginTest {
       .comparingElementsUsing(MATCHES_PATTERN)
       .containsExactly(
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/external1/res\$",
-        "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/core-1.19.1/res\$",
+        "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/core-1.20.0/res\$",
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/annotation-experimental-1.4.1/res\$",
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/core-viewtree-1.0.0/res\$",
         // lifecycle-runtime is multiplatform as of 2.10.0, and its Android artifact
@@ -1359,7 +1376,7 @@ class PaparazziPluginTest {
       .comparingElementsUsing(MATCHES_PATTERN)
       .containsExactly(
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/external2/res\$",
-        "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/core-1.19.1/res\$",
+        "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/core-1.20.0/res\$",
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/annotation-experimental-1.4.1/res\$",
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/core-viewtree-1.0.0/res\$",
         "$GRADLE_CACHE_TRANSFORMS_PATH_REGEX/lifecycle-runtime/res\$",
@@ -1671,6 +1688,20 @@ class PaparazziPluginTest {
   }
 
   @Test
+  fun testClasspathResources() {
+    val fixtureRoot = File("src/test/projects/test-classpath-resources")
+
+    gradleRunner
+      .withArguments("module:testDebug", "--stacktrace")
+      .runFixture(fixtureRoot) { build() }
+
+    val config = File(fixtureRoot, "module/build/intermediates/paparazzi/debug/resources.json").loadConfig()
+    assertThat(config.resourcePackageNames).containsNoDuplicates()
+    assertThat(config.resourcePackageNames).contains("com.example.mylibrary")
+    assertThat(config.resourcePackageNames).doesNotContain("androidx.room.ktx")
+  }
+
+  @Test
   fun compose() {
     val fixtureRoot = File("src/test/projects/compose")
     gradleRunner
@@ -1912,6 +1943,7 @@ class PaparazziPluginTest {
     val dontRecordLastModified = dontRecordFile.lastModified()
     val recordFile =
       File(fixtureRoot, "src/test/snapshots/images/app.cash.paparazzi.plugin.test_RecordSnapshotTest_record.png")
+        .registerForRestoreOnExit()
     val recordLastModified = recordFile.lastModified()
 
     gradleRunner
@@ -1955,6 +1987,8 @@ class PaparazziPluginTest {
   }
 
   private fun File.registerForDeletionOnExit() = apply { filesToDelete += this }
+
+  private fun File.registerForRestoreOnExit() = apply { filesToRestore[this] = readBytes() }
 
   private fun File.listFilesSorted() = listFiles()?.sortedBy { it.lastModified() }
 

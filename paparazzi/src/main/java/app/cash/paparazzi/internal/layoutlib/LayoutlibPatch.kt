@@ -12,18 +12,23 @@ import java.lang.instrument.Instrumentation
 import java.security.ProtectionDomain
 
 /**
- * Load-time bytecode patch for layoutlib's canvas-sizing path.
+ * Load-time bytecode patches for layoutlib's rendering path.
  *
- * Two independent defects live here; both are described in full on the advice that fixes them.
+ * The defects are described in full on the advice and support code that fixes them.
  *
  * 1. A traversal can run before the canvas has been sized for the content
  *    ([RenderSizingAdvice.SuppressPrematureTraversal]).
  * 2. The canvas is sized from the base window alone, and windows are then positioned inside the
  *    device display rather than inside that canvas
  *    ([RenderSizingAdvice.MeasureLayoutComplete], [RenderSizingAdvice.WindowRelayout]).
+ * 3. The renderer caches window positions across relayouts
+ *    ([RenderSizingAdvice.RefreshWindowComposition]).
+ * 4. The base window loses its seeded insets on relayout, and its outer decor can
+ *    inset content that Layoutlib already positions ([WindowInsetsSupport]).
  *
  * Every layoutlib class is offered to the transformer at first load through the ordinary
- * application class loader, so `Advice` can wrap existing methods without adding members.
+ * application class loader, so `Advice` can wrap existing methods without adding members. Targets
+ * that were already loaded when the patch is installed are retransformed instead.
  *
  * Do not replace `Advice` with hand-written ASM: conditionally skipping a method body introduces
  * branches, so stack map frames have to be recomputed, and ASM's `COMPUTE_FRAMES` would need a
@@ -40,7 +45,7 @@ internal object LayoutlibPatch {
     val advice: Class<*>
   ) {
     val internalName: String = binaryName.replace('.', '/')
-    var status: String = "class never loaded"
+    var status: String = "not transformed"
     val applied: Boolean get() = status == APPLIED
   }
 
@@ -48,9 +53,15 @@ internal object LayoutlibPatch {
 
   private val targets = listOf(
     Target(
+      binaryName = "com.android.internal.policy.PhoneWindow",
+      methodName = "setContentView",
+      descriptor = "(Landroid/view/View;)V",
+      advice = WindowInsetsAdvice.SetContentView::class.java
+    ),
+    Target(
       binaryName = "android.view.ViewRootImpl",
       methodName = "performTraversals",
-      descriptor = "()V",
+      descriptor = "(J)V",
       advice = RenderSizingAdvice.SuppressPrematureTraversal::class.java
     ),
 
@@ -67,6 +78,12 @@ internal object LayoutlibPatch {
         "Landroid/view/WindowManager${'$'}LayoutParams;IIIIII" +
         "Landroid/view/WindowRelayoutResult;Landroid/view/SurfaceControl;)I",
       advice = RenderSizingAdvice.WindowRelayout::class.java
+    ),
+    Target(
+      binaryName = "android.view.LayoutlibRenderer",
+      methodName = "draw",
+      descriptor = "(Ljava/util/List;)V",
+      advice = RenderSizingAdvice.RefreshWindowComposition::class.java
     )
   )
 
@@ -75,7 +92,19 @@ internal object LayoutlibPatch {
   fun install(instrumentation: Instrumentation) {
     if (installed) return
     installed = true
-    instrumentation.addTransformer(Transformer(), false)
+    // Load every target now and patch it by retransformation, so the patch applies the same way
+    // whether or not another test in this JVM already loaded it.
+    val loader = LayoutlibPatch::class.java.classLoader
+    val classes = targets.mapNotNull { target ->
+      try {
+        Class.forName(target.binaryName, false, loader)
+      } catch (e: ClassNotFoundException) {
+        target.status = "class not found"
+        null
+      }
+    }
+    instrumentation.addTransformer(Transformer(), true)
+    instrumentation.retransformClasses(*classes.toTypedArray())
   }
 
   /**
@@ -83,19 +112,20 @@ internal object LayoutlibPatch {
    *
    * The JVM swallows anything thrown out of [ClassFileTransformer.transform] and quietly keeps the
    * untransformed class, and `Advice` is a no-op when its method matcher matches nothing, so
-   * neither a renamed target nor a re-signatured one fails on its own. Callers must invoke this
-   * once the targets are known to have been loaded.
+   * neither a renamed target nor a re-signatured one fails on its own.
    */
   fun verifyApplied() {
     val broken = targets.filterNot { it.applied }
     if (broken.isEmpty()) return
     throw IllegalStateException(
       buildString {
-        append("Paparazzi could not patch layoutlib's canvas-sizing path. ")
+        append("Paparazzi could not patch layoutlib's rendering path. ")
         append("This layoutlib is not the shape Paparazzi was built against. ")
         append("RenderingMode.V_SCROLL/H_SCROLL/FULL_EXPAND would silently produce an unexpanded ")
         append("canvas, and RenderingMode.SHRINK would size the canvas from the base window ")
-        append("alone - rendering a dialog-only layout at 0x0. Unpatched targets:")
+        append("alone - rendering a dialog-only layout at 0x0. ")
+        append("System-UI snapshots could also lose their safe drawing insets or apply them twice. ")
+        append("Unpatched targets:")
         broken.forEach {
           append("\n  - ${it.binaryName}#${it.methodName}${it.descriptor}: ${it.status}")
         }

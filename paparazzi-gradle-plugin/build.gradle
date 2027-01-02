@@ -30,16 +30,11 @@ tasks.named('pluginUnderTestMetadata').configure {
 }
 
 dependencies {
-  compileOnly gradleApi()
   compileOnly libs.plugin.kotlin
   compileOnly libs.plugin.android
 
   implementation platform(libs.kotlin.bom)
-  implementation(libs.tools.sdkCommon) {
-    because "SymbolUtils.getPackageNameFromManifest removed in AGP 7.0.  Replace?"
-  }
   implementation libs.moshi.core
-  implementation libs.moshi.adapters
   implementation libs.moshi.kotlinReflect
 
   testImplementation libs.junit
@@ -65,6 +60,15 @@ buildConfig {
 }
 
 tasks.withType(Test).configureEach {
+  // TestKit reads the fixture projects directly from disk.
+  inputs.files(project.fileTree("src/test/projects") {
+    exclude("**/build/**", "**/build-cache/**", "**/.gradle/**", "**/.kotlin/**")
+    exclude("custom-build-dir/custom/**", "custom-report-dir/custom/**", "cacheable-relocated/**")
+  })
+    .withPropertyName("fixtureProjects")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+    .ignoreEmptyDirectories()
+
   // These are referenced with relative paths in src/test/projects/test.settings.gradle.
   // They need to be declared on the Test task to make sure it runs with the new files.
   inputs.file(rootProject.layout.projectDirectory.file("gradle/libs.versions.toml"))

@@ -2,6 +2,7 @@ package app.cash.paparazzi.internal.layoutlib
 
 import android.graphics.Rect
 import android.view.Gravity
+import android.view.LayoutlibRenderer
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewRootImpl
@@ -17,6 +18,13 @@ import com.android.ide.common.rendering.api.SessionParams.RenderingMode.SizeActi
  * [LayoutlibPatch] inlines into layoutlib; see [RenderSizingAdvice].
  */
 internal object WindowSizingSupport {
+  // Keep the advice's receiver typed as Object: referencing its own target class in the advice
+  // signature would load it while its bytecode is still being transformed.
+  @JvmStatic
+  fun refreshWindowComposition(renderer: Any) {
+    (renderer as LayoutlibRenderer).invalidateRoot()
+  }
+
   /**
    * Finishes `RenderSessionImpl.measureLayout` for the shrinking rendering modes, which size the
    * canvas from `mContentRoot.getChildAt(0)` alone and so measure 0x0 whenever the content lives in
@@ -45,6 +53,11 @@ internal object WindowSizingSupport {
     val vertical = params.renderingMode.vertAction
     if (horizontal == SizeAction.SHRINK || vertical == SizeAction.SHRINK) {
       for (window in sessionWindows(baseWindow)) {
+        // Let Layoutlib position the keyboard after sizing the canvas. Traversing it here
+        // can leave it anchored to the bottom of the initial 1×1 canvas.
+        val attrs = window.layoutParams as? WindowManager.LayoutParams
+        if (attrs?.type == WindowManager.LayoutParams.TYPE_INPUT_METHOD) continue
+
         val viewRoot = window.parent as? ViewRootImpl ?: continue
         ViewRootImpl_Accessor.performTraversals(viewRoot)
         if (horizontal == SizeAction.SHRINK) width = maxOf(width, window.measuredWidth)
